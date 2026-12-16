@@ -4,7 +4,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>cm.third.opennms.proxmox</groupId>
     <artifactId>opennms-proxmox-parent</artifactId>
-    <version>0.1.0</version>
+    <version>0.1.1</version>
     <packaging>pom</packaging>
     <name>OpenNMS :: Plugins :: Proxmox VE :: Parent</name>
     <description>Proxmox VE requisition provider and health monitors for OpenNMS (OpenNMS Integration API)</description>

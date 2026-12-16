@@ -1,10 +1,12 @@
-# OpenNMS plugin (Java) — `requisition://proxmox` + Proxmox health monitors
+# OpenNMS Proxmox VE plugin — reference (v0.1.1)
 
-The `opennms-plugin/` directory contains a native OpenNMS plugin built on the official
+> 🇫🇷 Guide pas à pas : [MODE-EMPLOI.md](MODE-EMPLOI.md) · Dépannage : [DEPANNAGE.md](DEPANNAGE.md)
+
+This plugin (`opennms-plugin/`) is a native OpenNMS plugin built on the official
 **OpenNMS Integration API** (OIA 2.0.1, OpenNMS Horizon 37). It does what the Python script does,
 inside OpenNMS, and adds cluster health monitoring:
 
-| | Python script (`bin/`) | Java plugin (`opennms-plugin/`) |
+| | Python script (`../bin/`) | Java plugin (`opennms-plugin/`) |
 |---|---|---|
 | Import VMs / LXC / nodes | ✅ cron / systemd timer | ✅ Provisiond schedule (`requisition://proxmox`) |
 | Runs on a Minion (remote site) | ❌ | ✅ via the `location` parameter |
@@ -15,7 +17,7 @@ Use one or the other for a given requisition, not both.
 
 ## 1. Proxmox side
 
-Create the read-only token with `scripts/pve-create-token.sh`. The plugin's storage monitor
+Create the read-only token with `../scripts/pve-create-token.sh`. The plugin's storage monitor
 needs `Datastore.Audit` in addition to the privileges used by the import:
 
 | Proxmox VE | Role privileges |
@@ -23,7 +25,7 @@ needs `Datastore.Audit` in addition to the privileges used by the import:
 | 7.x / 8.x | `VM.Audit, Sys.Audit, Datastore.Audit, VM.Monitor` |
 | 9.x | `VM.Audit, Sys.Audit, Datastore.Audit, VM.GuestAgent.Audit` |
 
-Tag the guests to import with `opennms` (`scripts/pve-tag-vms.sh`).
+Tag the guests to import with `opennms` (`../scripts/pve-tag-vms.sh`).
 
 ## 2. Build or download the KAR
 
@@ -31,7 +33,7 @@ Every push builds the KAR in CI (GitHub Actions artifact / GitLab job artifact),
 `plugin-vX.Y.Z` attach it to a GitHub release. To build locally (JDK 17+, Maven 3.9):
 
 ```bash
-cd opennms-plugin && mvn -B verify
+mvn -B verify          # from opennms-plugin/
 ls assembly/kar/target/opennms-proxmox-plugin-*.kar
 ```
 
@@ -40,7 +42,7 @@ ls assembly/kar/target/opennms-proxmox-plugin-*.kar
 On the **Core** (and on every **Minion** that will import or poll a remote cluster):
 
 ```bash
-cp opennms-proxmox-plugin-0.1.0.kar /opt/opennms/deploy/        # Minion: /opt/minion/deploy/
+cp opennms-proxmox-plugin-0.1.1.kar /opt/opennms/deploy/        # Minion: /opt/minion/deploy/
 ssh -p 8101 admin@localhost                                    # Minion: port 8201
 ```
 ```
@@ -70,6 +72,12 @@ Everywhere else (`scv-alias=` parameter, node metadata), use the alias **without
 ```
 opennms:show-import -x proxmox foreign-source=Proxmox-DLA host=10.0.0.10 scv-alias=proxmox-dla verify-tls=false
 opennms:show-import -l DLA proxmox foreign-source=Proxmox-DLA host=10.0.0.10 scv-alias=proxmox-dla location=DLA
+```
+
+Test a monitor (parameters go **after** the host, as `key=value`; `-P` selects a poller package):
+
+```
+opennms:poll -c cm.third.opennms.proxmox.ProxmoxMonitor 10.0.0.10 check=quorum 'token-id=opennms@pve!import' token-secret=<SECRET> verify-tls=false
 ```
 
 `-x` prints the requisition XML; the second form runs on a Minion of location `DLA`.
@@ -129,7 +137,7 @@ is needed. The requisition adds these services:
 | `Proxmox-API` | cluster node | API unreachable or token rejected |
 | `Proxmox-Quorum` | cluster node | quorum lost, or a node offline (`offline-node-down`) |
 | `Proxmox-HA` | cluster node | HA resource in `error` / `fence` / `recovery`, HA quorum lost |
-| `Proxmox-Storage` | cluster node | a storage ≥ `storage-threshold` % or not available |
+| `Proxmox-Storage` | cluster node | a storage ≥ `storage-threshold` % or not available, or no storage visible (missing `Datastore.Audit`) |
 | `Proxmox-Backup` | cluster node | a `vzdump` job failed in the last `backup-window-hours` |
 | `Proxmox-Replication` | cluster node | a replication job has failures |
 | `Proxmox-Ceph` | cluster node (`ceph=true`) | `HEALTH_ERR` (or `HEALTH_WARN` with `ceph-warn-down=true`) |
@@ -140,7 +148,9 @@ On a standalone Proxmox (no cluster), the cluster-wide services go on the host n
 The token is read from the SCV alias recorded in the node metadata
 (`requisition:pve-scv-alias`); nothing secret is written in the poller configuration.
 
-Settings — `/opt/opennms/etc/cm.third.opennms.proxmox.cfg` (reloaded automatically):
+Settings — `/opt/opennms/etc/cm.third.opennms.proxmox.cfg` (reloaded automatically).
+**`verifyTls` applies to the monitors**; the `verify-tls` URL parameter only applies to the import.
+With a self-signed Proxmox certificate, set `verifyTls = false` before the first import:
 
 ```properties
 pollInterval = 300000
@@ -150,7 +160,7 @@ zfsThreshold = 85
 backupWindowHours = 24
 ```
 
-## Known limitations (v0.1)
+## Known limitations (v0.1.x)
 
 - The OIA 2.0.1 requisition model has no `parent-foreign-id`, so VMs cannot yet be linked to
   their hypervisor for path-outage suppression. This would need an addition to the OIA.
