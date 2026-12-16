@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>cm.third.opennms.proxmox</groupId>
+        <artifactId>assembly</artifactId>
+        <version>0.1.1</version>
+    </parent>
+    <artifactId>kar</artifactId>
+    <packaging>kar</packaging>
+    <name>OpenNMS :: Plugins :: Proxmox VE :: Assembly :: KAR</name>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.karaf.tooling</groupId>
+                <artifactId>karaf-maven-plugin</artifactId>
+                <extensions>true</extensions>
+                <executions>
+                    <execution>
+                        <!-- reuse the lifecycle execution of the "kar" packaging, otherwise a second, empty kar-x.y.z.kar is built -->
+                        <id>default-kar</id>
+                        <goals><goal>kar</goal></goals>
+                        <configuration>
+                            <featuresFile>mvn:cm.third.opennms.proxmox/karaf-features/${project.version}/xml</featuresFile>
+                            <finalName>opennms-proxmox-plugin-${project.version}</finalName>
+                            <ignoreDependencyFlag>true</ignoreDependencyFlag>
+                            <archive>
+                                <manifestEntries>
+                                    <!-- installed by feature:install (or features boot file), not at KAR drop time -->
+                                    <Karaf-Feature-Start>false</Karaf-Feature-Start>
+                                </manifestEntries>
+                            </archive>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+    <dependencies>
+        <dependency>
+            <groupId>cm.third.opennms.proxmox</groupId>
+            <artifactId>karaf-features</artifactId>
+            <version>${project.version}</version>
+            <type>xml</type>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
+</project>

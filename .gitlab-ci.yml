@@ -20,3 +20,17 @@ shellcheck:
   image: koalaman/shellcheck-alpine:stable
   script:
     - shellcheck install.sh uninstall.sh scripts/*.sh
+
+plugin:kar:
+  stage: test
+  image: maven:3.9-eclipse-temurin-17
+  variables:
+    MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2"
+  cache:
+    paths: [.m2/]
+  rules:
+    - changes: ["opennms-plugin/**/*"]
+  script:
+    - cd opennms-plugin && mvn -B -ntp verify
+  artifacts:
+    paths: [opennms-plugin/assembly/kar/target/*.kar]

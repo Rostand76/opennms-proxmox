@@ -65,6 +65,10 @@ sudo -u postgres psql opennms -c "select nodeid,nodelabel,foreignid from node wh
 
 Les identifiants (`foreign-id`) sont de la forme `qemu-<vmid>`, `lxc-<vmid>` et `host-<nœud>`. Une VM restaurée sous un autre VMID est donc vue comme un nouveau nœud.
 
+## Plugin OpenNMS natif (préversion)
+
+`opennms-plugin/` contient un plugin Java basé sur l'API d'intégration d'OpenNMS : un fournisseur `requisition://proxmox` planifié par Provisiond (exécuté sur le Core **ou un Minion**, token stocké dans le coffre-fort SCV) et des **moniteurs de santé du cluster** : quorum, HA, stockages, sauvegardes, réplication, Ceph, nœuds et ZFS. Voir le [mode d'emploi](opennms-plugin/docs/MODE-EMPLOI.md) et le [dépannage](opennms-plugin/docs/DEPANNAGE.md).
+
 ## Configuration
 
 Toutes les options sont commentées dans [`etc/proxmox2opennms.ini.example`](etc/proxmox2opennms.ini.example). Les principales :
