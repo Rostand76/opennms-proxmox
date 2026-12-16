@@ -1,33 +1,60 @@
-# opennms-proxmox — plugin OpenNMS natif / native OpenNMS plugin (v0.1.1)
+# opennms-proxmox — native OpenNMS plugin (v0.1.1)
 
-Plugin Java pour OpenNMS Horizon 37 (API d'intégration 2.0.1) :
+Java plugin for OpenNMS Horizon 37 (OpenNMS Integration API 2.0.1):
 
-- **`requisition://proxmox`** : import automatique des VM, conteneurs LXC et hyperviseurs Proxmox VE,
-  planifié par Provisiond, exécutable sur le Core ou sur un Minion ;
-- **moniteurs de santé** : `Proxmox-API`, `-Quorum`, `-HA`, `-Storage`, `-Backup`, `-Replication`,
-  `-Ceph`, `-Node`, `-ZFS`, livrés avec leur paquet de polling ;
-- token API stocké dans le coffre-fort d'OpenNMS (SCV).
+- **`requisition://proxmox`**: automatic import of Proxmox VE virtual machines, LXC containers
+  and hypervisor nodes, scheduled by Provisiond, running on the Core or on a Minion;
+- **health monitors**: `Proxmox-API`, `-Quorum`, `-HA`, `-Storage`, `-Backup`, `-Replication`,
+  `-Ceph`, `-Node`, `-ZFS`, shipped with their own poller package;
+- the Proxmox API token is stored in the OpenNMS Secure Credentials Vault (SCV).
 
-| Document | Langue | Contenu |
+| Document | Language | Content |
 |---|---|---|
-| [docs/MODE-EMPLOI.md](docs/MODE-EMPLOI.md) | 🇫🇷 | Installation et mise en production pas à pas |
-| [docs/DEPANNAGE.md](docs/DEPANNAGE.md) | 🇫🇷 | Symptômes, causes et solutions |
-| [docs/REFERENCE.md](docs/REFERENCE.md) | 🇬🇧 | Parameters, monitors, settings, limitations |
+| [docs/REFERENCE.md](docs/REFERENCE.md) | 🇬🇧 English | Installation, parameters, monitors, settings, limitations |
+| [docs/MODE-EMPLOI.md](docs/MODE-EMPLOI.md) | 🇫🇷 French | Step-by-step installation and production rollout |
+| [docs/DEPANNAGE.md](docs/DEPANNAGE.md) | 🇫🇷 French | Troubleshooting: symptoms, causes and fixes |
 
-## Construction / build
+## Quick start
+
+```bash
+# Proxmox: read-only token + tag the guests to monitor
+../scripts/pve-create-token.sh
+../scripts/pve-tag-vms.sh 101 102
+
+# OpenNMS Core
+cp opennms-proxmox-plugin-0.1.1.kar /opt/opennms/deploy/
+echo "verifyTls = false" > /opt/opennms/etc/cm.third.opennms.proxmox.cfg   # self-signed Proxmox certificate
+ssh -p 8101 admin@localhost
+```
+
+```
+feature:install opennms-plugins-proxmox
+opennms:scv-set _oia_proxmox "opennms@pve!import" <TOKEN_SECRET>
+opennms:show-import -x proxmox foreign-source=Proxmox host=<PVE_HOST> scv-alias=proxmox verify-tls=false
+```
+
+The SCV alias **must** start with `_oia_` (plugins can only read such aliases); elsewhere use it
+without the prefix (`scv-alias=proxmox`). Then schedule the import in
+`provisiond-configuration.xml`, see [docs/REFERENCE.md](docs/REFERENCE.md).
+
+## Build
 
 ```bash
 mvn -B verify
 ls assembly/kar/target/opennms-proxmox-plugin-*.kar
 ```
 
-La CI (GitHub Actions et GitLab CI) construit le `.kar` à chaque push dans `opennms-plugin/`.
+CI (GitHub Actions and GitLab CI) builds the `.kar` on every push touching `opennms-plugin/`.
 
-## Structure
+## Layout
 
 ```
-plugin/           code Java (bundle OSGi) et tests
-karaf-features/   description de la feature Karaf « opennms-plugins-proxmox »
-assembly/kar/     archive .kar à déposer dans $OPENNMS_HOME/deploy
-docs/             documentation du plugin
+plugin/           Java code (OSGi bundle) and tests
+karaf-features/   Karaf feature "opennms-plugins-proxmox"
+assembly/kar/     .kar archive to drop into $OPENNMS_HOME/deploy
+docs/             plugin documentation
 ```
+
+## License
+
+MIT, see [../LICENSE](../LICENSE).
