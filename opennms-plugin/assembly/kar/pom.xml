@@ -19,7 +19,8 @@
                 <extensions>true</extensions>
                 <executions>
                     <execution>
-                        <id>create-kar</id>
+                        <!-- reuse the lifecycle execution of the "kar" packaging, otherwise a second, empty kar-x.y.z.kar is built -->
+                        <id>default-kar</id>
                         <goals><goal>kar</goal></goals>
                         <configuration>
                             <featuresFile>mvn:cm.third.opennms.proxmox/karaf-features/${project.version}/xml</featuresFile>
