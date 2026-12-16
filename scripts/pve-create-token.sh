@@ -10,9 +10,9 @@ TOKEN="${TOKEN:-import}"
 command -v pveum >/dev/null || { echo "pveum introuvable : lancer sur un noeud Proxmox VE"; exit 1; }
 MAJOR="$(pveversion | sed -E 's#^pve-manager/([0-9]+).*#\1#')"
 if [ "$MAJOR" -ge 9 ]; then
-  PRIVS="VM.Audit,Sys.Audit,VM.GuestAgent.Audit"   # PVE 9 : VM.Monitor a ete remplace
+  PRIVS="VM.Audit,Sys.Audit,Datastore.Audit,VM.GuestAgent.Audit"   # PVE 9 : VM.Monitor a ete remplace
 else
-  PRIVS="VM.Audit,Sys.Audit,VM.Monitor"            # PVE 7/8
+  PRIVS="VM.Audit,Sys.Audit,Datastore.Audit,VM.Monitor"            # PVE 7/8 (Datastore.Audit : moniteur de stockage du plugin)
 fi
 echo "Proxmox VE $MAJOR.x -> privileges : $PRIVS"
 
