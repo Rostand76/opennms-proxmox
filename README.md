@@ -1,5 +1,7 @@
 # opennms-proxmox
 
+![opennms-proxmox : import Proxmox VE dans OpenNMS](docs/images/opennms-proxmox-social.png)
+
 Importe automatiquement les **VM, conteneurs LXC et hyperviseurs Proxmox VE** dans **OpenNMS** (Horizon / Meridian), comme le fait le handler `vmware://` pour vCenter.
 
 ```
