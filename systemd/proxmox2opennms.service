@@ -1,0 +1,14 @@
+[Unit]
+Description=Synchronisation Proxmox VE -> OpenNMS (proxmox2opennms)
+After=network-online.target opennms.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=opennms
+Group=opennms
+ExecStart=/opt/opennms/bin/proxmox2opennms.py -c /opt/opennms/etc/proxmox2opennms.ini
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ReadWritePaths=/opt/opennms/etc

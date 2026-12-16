@@ -1,0 +1,7 @@
+# Configurations reelles (contiennent des secrets)
+*.ini
+!etc/*.ini.example
+*.state.json
+__pycache__/
+*.pyc
+.venv/
