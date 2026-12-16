@@ -2,6 +2,7 @@ name: OpenNMS plugin (Java)
 
 on:
   push:
+    branches: ["**"]
     paths: ["opennms-plugin/**", ".github/workflows/plugin.yml"]
     tags: ["plugin-v*"]
   pull_request:
