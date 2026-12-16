@@ -100,8 +100,10 @@ public class ProxmoxRequisitionProvider implements RequisitionProvider {
         }
         Credentials c = scv.getCredentials(alias);
         if (c == null) {
-            throw new IllegalArgumentException("No credentials named '" + alias + "' in the Secure Credentials Vault "
-                    + "(username = token id, e.g. opennms@pve!import ; password = token secret)");
+            // The OIA only exposes SCV entries whose alias starts with "_oia_" (lower case) to plugins
+            throw new IllegalArgumentException("No credentials for scv-alias '" + alias + "': store them in the Karaf shell with "
+                    + "opennms:scv-set _oia_" + alias.toLowerCase(java.util.Locale.ROOT)
+                    + " \"<token id, e.g. opennms@pve!import>\" <token secret>  (plugins can only read aliases prefixed with _oia_)");
         }
         params.put(ProxmoxSettings.TOKEN_ID, c.getUsername());
         params.put(ProxmoxSettings.TOKEN_SECRET, c.getPassword());

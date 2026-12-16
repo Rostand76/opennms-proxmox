@@ -53,12 +53,17 @@ To start it automatically, add a line `opennms-plugins-proxmox` to
 
 ## 4. Store the token in the Secure Credentials Vault (Core)
 
-In the Core Karaf shell — user name = token id, password = token secret:
+In the Core Karaf shell — user name = token id, password = token secret.
+**The alias must start with `_oia_`**: OpenNMS only lets plugins read SCV entries with this
+prefix (and in lower case), so that a plugin cannot read the other credentials of the vault.
 
 ```
-opennms:scv-set proxmox-dla "opennms@pve!import" 00000000-0000-0000-0000-000000000000
-opennms:scv-get proxmox-dla
+opennms:scv-set _oia_proxmox-dla "opennms@pve!import" 00000000-0000-0000-0000-000000000000
+opennms:scv-get _oia_proxmox-dla
 ```
+
+Everywhere else (`scv-alias=` parameter, node metadata), use the alias **without** the prefix:
+`scv-alias=proxmox-dla`.
 
 ## 5. Test the import
 
