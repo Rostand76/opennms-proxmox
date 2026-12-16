@@ -71,6 +71,14 @@ public class ProxmoxHealthTest {
     }
 
     @Test
+    public void storageInvisibleToTokenIsNotReportedAsHealthy() throws Exception {
+        // Seen on a lab PVE 8.4 whose role lacked Datastore.Audit: the API returns an empty list
+        ProxmoxHealth.Result r = run(new FakeProxmoxApi().on("/cluster/resources?type=storage", "[]"), "storage");
+        assertFalse(r.up);
+        assertTrue(r.reason, r.reason.contains("Datastore.Audit"));
+    }
+
+    @Test
     public void backupWindowAndWarnings() throws Exception {
         String tasks = "["
                 + "{\"type\":\"vzdump\",\"node\":\"a\",\"id\":\"\",\"status\":\"OK\",\"starttime\":" + (NOW - 3600) + ",\"endtime\":" + (NOW - 3000) + "},"

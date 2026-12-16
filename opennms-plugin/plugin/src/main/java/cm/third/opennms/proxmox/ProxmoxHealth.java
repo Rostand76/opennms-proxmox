@@ -171,12 +171,17 @@ public class ProxmoxHealth {
             }
         }
         double rounded = Math.round(max * 10) / 10.0;
+        if (seen.isEmpty()) {
+            // Proxmox hides storages the token may not audit: never report a misleading "0 %" as healthy
+            return Result.down("no storage visible to the API token: add the Datastore.Audit privilege to its role "
+                    + "(pveum role modify OpenNMS-Import -privs ...)").with("storage-max-pct", 0);
+        }
         if (!problems.isEmpty()) {
             return Result.down(String.format(Locale.ROOT, "storage above %.0f%% or unavailable: %s", threshold,
                     String.join(", ", problems))).with("storage-max-pct", rounded);
         }
-        return Result.up(maxName == null ? "no storage reported"
-                : String.format(Locale.ROOT, "fullest storage %s at %.1f%%", maxName, max)).with("storage-max-pct", rounded);
+        return Result.up(String.format(Locale.ROOT, "fullest storage %s at %.1f%%",
+                maxName == null ? "(no capacity reported)" : maxName, max)).with("storage-max-pct", rounded);
     }
 
     Result backup() throws ProxmoxException {
