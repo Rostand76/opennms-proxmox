@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<features name="opennms-plugins-proxmox-features" xmlns="http://karaf.apache.org/xmlns/features/v1.4.0">
+    <feature name="opennms-plugins-proxmox" description="OpenNMS :: Plugins :: Proxmox VE" version="${project.version}">
+        <feature dependency="true">aries-blueprint</feature>
+        <feature version="${opennms.api.version}" dependency="true">opennms-integration-api</feature>
+        <bundle>mvn:cm.third.opennms.proxmox/opennms-proxmox-plugin/${project.version}</bundle>
+    </feature>
+</features>
