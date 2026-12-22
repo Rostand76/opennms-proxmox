@@ -75,6 +75,10 @@ On each run (hourly by default), the script:
 
 Foreign IDs are `qemu-<vmid>`, `lxc-<vmid>` and `host-<node>`. A VM restored under a different VMID therefore shows up as a new node.
 
+## Native OpenNMS plugin (preview)
+
+`opennms-plugin/` contains a Java plugin built on the OpenNMS Integration API: a `requisition://proxmox` provider scheduled by Provisiond (runs on the Core **or a Minion**, token stored in the Secure Credentials Vault) and **cluster health monitors** — quorum, HA, storage, backups, replication, Ceph, nodes and ZFS. See the [plugin reference](opennms-plugin/docs/REFERENCE.md) (French step-by-step guide: [MODE-EMPLOI.md](opennms-plugin/docs/MODE-EMPLOI.md)).
+
 ## Configuration
 
 All options are documented in [`etc/proxmox2opennms.ini.example`](etc/proxmox2opennms.ini.example). The main ones:

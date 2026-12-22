@@ -5,6 +5,21 @@
 - `publier.sh` renamed `publish.sh`.
 - Foreign source policy renamed `No-discovered-IPs` (run `--init-foreign-source` again to push it).
 
+## plugin 0.1.1 - 2026-12-16
+Fixes from the first real test (Horizon 37, Proxmox VE 8.4).
+- SCV: plugins only read aliases prefixed with `_oia_`; explicit error message with the command to type.
+- Storage monitor: no visible storage = Down (missing `Datastore.Audit` privilege) instead of a false Up at 0 %.
+- Build: a single `.kar` (`opennms-proxmox-plugin-x.y.z.kar`).
+- CI: plugin workflow runs on branch pushes; Python 3.12/3.13 matrix on GitHub.
+- Plugin documentation grouped in `opennms-plugin/docs/`.
+
+## plugin 0.1.0 - 2026-12-16
+- Native OpenNMS plugin (`opennms-plugin/`, OIA 2.0.1, Horizon 37): `requisition://proxmox` provider, runs on Minion, token read from the SCV.
+- Safeguards in the plugin: an API error, an empty result or a sudden drop fail the import instead of deleting nodes; last known IP taken from the deployed requisition.
+- Health monitors: Proxmox-API, -Quorum, -HA, -Storage, -Backup, -Replication, -Ceph, -Node, -ZFS, with their built-in poller package.
+- `pve-create-token.sh`: `Datastore.Audit` privilege added (storage monitor).
+- CI: `.kar` build on GitHub Actions and GitLab CI.
+
 ## 1.1.0 - 2026-12-21
 - `--inventory` report (table, CSV, JSON): every VM/CT of the cluster, agent state, OS, IP, import decision and its reason, commands to fix. Nothing is sent or written.
 - Cluster node discovery and automatic failover: `host` accepts a list; discovered nodes are remembered; failover on network errors only (`discover_nodes`, `timeout`).

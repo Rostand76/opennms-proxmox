@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  OpenNMS Proxmox VE plugin. The same bundle runs on the Core and on Minions:
+  the Core-only services (SCV, NodeDao, RequisitionRepository) are optional references.
+-->
+<blueprint xmlns="http://www.osgi.org/xmlns/blueprint/v1.0.0"
+           xmlns:cm="http://aries.apache.org/blueprint/xmlns/blueprint-cm/v1.1.0"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xsi:schemaLocation="http://www.osgi.org/xmlns/blueprint/v1.0.0
+                http://www.osgi.org/xmlns/blueprint/v1.0.0/blueprint.xsd
+                http://aries.apache.org/blueprint/xmlns/blueprint-cm/v1.1.0
+                http://aries.apache.org/schemas/blueprint-cm/blueprint-cm-1.1.0.xsd">
+
+    <!-- Settings: $OPENNMS_HOME/etc/cm.third.opennms.proxmox.cfg -->
+    <cm:property-placeholder id="proxmoxPluginProperties" persistent-id="cm.third.opennms.proxmox" update-strategy="reload">
+        <cm:default-properties>
+            <cm:property name="pollInterval" value="300000"/>
+            <cm:property name="verifyTls" value="true"/>
+            <cm:property name="storageThreshold" value="85"/>
+            <cm:property name="zfsThreshold" value="85"/>
+            <cm:property name="backupWindowHours" value="24"/>
+        </cm:default-properties>
+    </cm:property-placeholder>
+
+    <reference id="secureCredentialsVault" interface="org.opennms.integration.api.v1.scv.SecureCredentialsVault"
+               availability="optional" timeout="5000"/>
+    <reference id="requisitionRepository" interface="org.opennms.integration.api.v1.requisition.RequisitionRepository"
+               availability="optional" timeout="5000"/>
+    <reference id="nodeDao" interface="org.opennms.integration.api.v1.dao.NodeDao"
+               availability="optional" timeout="5000"/>
+
+    <!-- requisition://proxmox?... -->
+    <service interface="org.opennms.integration.api.v1.requisition.RequisitionProvider">
+        <bean class="cm.third.opennms.proxmox.ProxmoxRequisitionProvider">
+            <argument ref="secureCredentialsVault"/>
+            <argument ref="requisitionRepository"/>
+        </bean>
+    </service>
+
+    <!-- Health monitors: Proxmox-API, -Quorum, -HA, -Storage, -Backup, -Replication, -Ceph, -Node, -ZFS -->
+    <service interface="org.opennms.integration.api.v1.pollers.ServicePollerFactory">
+        <bean class="cm.third.opennms.proxmox.ProxmoxMonitorFactory">
+            <argument ref="nodeDao"/>
+            <argument ref="secureCredentialsVault"/>
+        </bean>
+    </service>
+
+    <!-- "proxmox" poller package, so the services above are polled without editing poller-configuration.xml -->
+    <service interface="org.opennms.integration.api.v1.config.poller.PollerConfigurationExtension">
+        <bean class="cm.third.opennms.proxmox.ProxmoxPollerConfiguration">
+            <argument value="${pollInterval}"/>
+            <argument value="${verifyTls}"/>
+            <argument value="${storageThreshold}"/>
+            <argument value="${zfsThreshold}"/>
+            <argument value="${backupWindowHours}"/>
+        </bean>
+    </service>
+</blueprint>

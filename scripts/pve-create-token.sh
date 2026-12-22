@@ -10,9 +10,9 @@ TOKEN="${TOKEN:-import}"
 command -v pveum >/dev/null || { echo "pveum not found: run on a Proxmox VE node"; exit 1; }
 MAJOR="$(pveversion | sed -E 's#^pve-manager/([0-9]+).*#\1#')"
 if [ "$MAJOR" -ge 9 ]; then
-  PRIVS="VM.Audit,Sys.Audit,VM.GuestAgent.Audit"   # PVE 9: VM.Monitor was replaced
+  PRIVS="VM.Audit,Sys.Audit,Datastore.Audit,VM.GuestAgent.Audit"   # PVE 9: VM.Monitor was replaced
 else
-  PRIVS="VM.Audit,Sys.Audit,VM.Monitor"            # PVE 7/8
+  PRIVS="VM.Audit,Sys.Audit,Datastore.Audit,VM.Monitor"   # PVE 7/8 (Datastore.Audit: storage monitor of the plugin)
 fi
 echo "Proxmox VE $MAJOR.x -> privileges: $PRIVS"
 
