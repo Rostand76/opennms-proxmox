@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
 """
-proxmox2opennms - Import des VM (QEMU), conteneurs (LXC) et hyperviseurs Proxmox VE dans OpenNMS.
+proxmox2opennms - Import Proxmox VE virtual machines (QEMU), containers (LXC) and hypervisors into OpenNMS.
 
-Equivalent pour Proxmox du handler vmware:// d'OpenNMS :
-  1. interroge l'API Proxmox VE avec un token en lecture seule ;
-  2. recupere les IP via le QEMU Guest Agent / les interfaces LXC (repli : cloud-init / netX,
-     puis derniere IP connue) ;
-  3. construit une requisition OpenNMS (model-import XML) ;
-  4. la pousse via l'API REST d'OpenNMS et lance l'import (mode "rest", par defaut),
-     ou l'ecrit dans un fichier (mode "file").
+The Proxmox equivalent of the OpenNMS vmware:// handler:
+  1. reads the Proxmox VE API with a read-only token;
+  2. gets the IPs from the QEMU Guest Agent / LXC interfaces (fallback: cloud-init / netX,
+     then the last known IP);
+  3. builds an OpenNMS requisition (model-import XML);
+  4. pushes it through the OpenNMS REST API and triggers the import ("rest" mode, default),
+     or writes it to a file ("file" mode).
 
-Garde-fous : aucune requisition vide n'est poussee, une chute brutale du nombre de noeuds
-bloque le push (max_removal_pct) et une VM qui perd temporairement son IP garde la derniere connue.
+Safeguards: an empty requisition is never pushed, a sudden drop of the node count blocks
+the push (max_removal_pct) and a VM that temporarily loses its IP keeps the last known one.
 
-Python 3.6+ - bibliotheque standard uniquement.
+Python 3.6+ - standard library only.
 
-  proxmox2opennms.py -c /opt/opennms/etc/proxmox2opennms.ini     # synchronise tous les clusters
-  proxmox2opennms.py -c ... --dry-run -v                         # affiche le XML, ne pousse rien
-  proxmox2opennms.py -c ... --only DLA                           # une seule section [cluster:DLA]
-  proxmox2opennms.py -c ... --init-foreign-source                # cree/maj les foreign sources
+  proxmox2opennms.py -c /opt/opennms/etc/proxmox2opennms.ini     # sync every cluster
+  proxmox2opennms.py -c ... --dry-run -v                         # print the XML, push nothing
+  proxmox2opennms.py -c ... --only DLA                           # a single [cluster:DLA] section
+  proxmox2opennms.py -c ... --init-foreign-source                # create/update the foreign sources
 """
 
 import argparse
@@ -70,15 +70,15 @@ def ssl_context(verify, cafile=None):
 
 # --------------------------------------------------------------------------- client Proxmox
 class ProxmoxUnreachable(Exception):
-    """Aucun noeud Proxmox n'a repondu (erreur reseau sur tous les points d'entree)."""
+    """No Proxmox node answered (network error on every endpoint)."""
 
 
 class ProxmoxAPI:
-    """Client de l'API Proxmox VE avec bascule automatique entre plusieurs noeuds.
+    """Proxmox VE API client with automatic failover between several nodes.
 
-    hosts : liste de noeuds (configures + decouverts). Une erreur reseau (refus, timeout)
-    fait passer au noeud suivant ; une reponse HTTP (401, 403, 500...) ne declenche pas
-    de bascule : le noeud a repondu, le probleme est ailleurs.
+    hosts: list of nodes (configured + discovered). A network error (refused, timeout)
+    moves on to the next node; an HTTP answer (401, 403, 500...) never triggers a
+    failover: the node answered, the problem is elsewhere.
     """
 
     def __init__(self, hosts, port, token_id, token_secret, verify=True, cafile=None, timeout=15):
@@ -86,7 +86,7 @@ class ProxmoxAPI:
             hosts = as_list(hosts)
         self.hosts = list(dict.fromkeys(h for h in hosts if h))
         if not self.hosts:
-            raise ValueError("aucun noeud Proxmox (parametre host)")
+            raise ValueError("no Proxmox node (host parameter)")
         self.port = port
         self.current = 0
         self.headers = {"Authorization": f"PVEAPIToken={token_id}={token_secret}"}
@@ -115,33 +115,33 @@ class ProxmoxAPI:
                 with urllib.request.urlopen(req, context=self.ctx, timeout=self.timeout) as r:
                     data = json.load(r).get("data")
             except urllib.error.HTTPError:
-                raise  # le noeud a repondu : pas de bascule
+                raise  # the node answered: no failover
             except urllib.error.URLError as e:
                 if isinstance(e.reason, ssl.SSLCertVerificationError):
-                    raise  # erreur de configuration TLS, identique sur tous les noeuds
+                    raise  # TLS configuration error, identical on every node
                 last = e
-            except (OSError, TimeoutError) as e:  # timeout de lecture, connexion coupee
+            except (OSError, TimeoutError) as e:  # read timeout, connection reset
                 last = e
             else:
                 if idx != self.current:
-                    log.warning("Proxmox : %s injoignable, bascule sur %s", self.hosts[self.current], host)
+                    log.warning("Proxmox: %s unreachable, failing over to %s", self.hosts[self.current], host)
                     self.current = idx
                 return data
-            log.debug("Proxmox : %s injoignable (%s)", host, last)
-        raise ProxmoxUnreachable(f"aucun noeud Proxmox joignable ({', '.join(self.hosts)}) : {last}")
+            log.debug("Proxmox: %s unreachable (%s)", host, last)
+        raise ProxmoxUnreachable(f"no reachable Proxmox node ({', '.join(self.hosts)}): {last}")
 
     def get(self, path, params=None, quiet=False):
         try:
             return self._request(path, params)
         except urllib.error.HTTPError as e:
-            # Ex. : 500 "QEMU guest agent is not running" -> pas bloquant
+            # e.g. 500 "QEMU guest agent is not running" -> not fatal
             if quiet:
                 log.debug("GET %s -> HTTP %s", path, e.code)
                 return None
             raise
 
     def try_get(self, path, params=None):
-        """(data, None) si OK, (None, message d'erreur Proxmox) si le noeud repond en erreur."""
+        """(data, None) when OK, (None, Proxmox error message) when the node answers with an error."""
         try:
             return self._request(path, params), None
         except urllib.error.HTTPError as e:
@@ -154,13 +154,13 @@ class ProxmoxAPI:
 
 
 def try_get(api, path, params=None):
-    """try_get tolerant : accepte aussi un client sans try_get (tests, anciens clients)."""
+    """Lenient try_get: also accepts a client without try_get (tests, older clients)."""
     if hasattr(api, "try_get"):
         return api.try_get(path, params)
     return api.get(path, params, quiet=True), None
 
 
-# --------------------------------------------------------------------------- extraction des IP et de l'OS
+# --------------------------------------------------------------------------- IP and OS extraction
 def _cidr_ip(value):
     """'10.1.2.3/24' -> '10.1.2.3' ; 'dhcp' / 'manual' -> None"""
     if not value or value in ("dhcp", "manual", "auto"):
@@ -179,24 +179,24 @@ def _parse_kv(s):
 
 
 def agent_state(error):
-    """Traduit l'erreur de l'API sur le guest agent en etat lisible."""
+    """Turns the API error about the guest agent into a readable state."""
     if error is None:
         return "ok"
     e = error.lower()
     if "no qemu guest agent configured" in e or "not configured" in e:
-        return "desactive"
+        return "disabled"
     if "not running" in e or "timeout" in e or "got timeout" in e:
-        return "ne repond pas"
+        return "not responding"
     if "403" in e or "permission" in e:
-        return "droits insuffisants"
-    return "erreur"
+        return "insufficient rights"
+    return "error"
 
 
 def qemu_ips(api, node, vmid):
-    """(liste de (interface, ip), source, etat de l'agent) pour une VM QEMU."""
+    """(list of (interface, ip), source, agent state) for a QEMU VM."""
     ips = []
     data, err = try_get(api, f"/nodes/{node}/qemu/{vmid}/agent/network-get-interfaces")
-    agent = agent_state(err) if (data or err) else "inconnu"
+    agent = agent_state(err) if (data or err) else "unknown"
     if data and isinstance(data, dict):
         for iface in data.get("result", []):
             for a in iface.get("ip-addresses", []) or []:
@@ -204,7 +204,7 @@ def qemu_ips(api, node, vmid):
                     ips.append((iface.get("name", "?"), a.get("ip-address")))
     if ips:
         return ips, "guest-agent", agent
-    # Repli : configuration cloud-init (ipconfigN)
+    # Fallback: cloud-init configuration (ipconfigN)
     cfg = api.get(f"/nodes/{node}/qemu/{vmid}/config", quiet=True) or {}
     for k in sorted(cfg):
         if k.startswith("ipconfig"):
@@ -215,7 +215,7 @@ def qemu_ips(api, node, vmid):
 
 
 def lxc_ips(api, node, vmid):
-    """(liste de (interface, ip), source, etat de l'agent) pour un conteneur LXC (pas d'agent)."""
+    """(list of (interface, ip), source, agent state) for an LXC container (no agent)."""
     ips = []
     data = api.get(f"/nodes/{node}/lxc/{vmid}/interfaces", quiet=True)
     if data and isinstance(data, list):
@@ -235,12 +235,12 @@ def lxc_ips(api, node, vmid):
     return ips, "lxc-config" if ips else "none", "n/a"
 
 
-# ostype Proxmox (config de la VM) -> famille
+# Proxmox ostype (VM config) -> OS family
 _QEMU_OSTYPES = {"l24": "Linux", "l26": "Linux", "solaris": "Solaris", "other": None}
 
 
 def discover_os(api, vtype, node, vmid, agent):
-    """(systeme, famille, nom d'hote) : guest agent d'abord, puis type declare dans Proxmox."""
+    """(OS, family, host name): guest agent first, then the OS type declared in Proxmox."""
     if vtype == "qemu":
         if agent == "ok":
             info, _ = try_get(api, f"/nodes/{node}/qemu/{vmid}/agent/get-osinfo")
@@ -262,7 +262,7 @@ def discover_os(api, vtype, node, vmid, agent):
     return (ostype.capitalize() if ostype else ""), ("Linux" if ostype else None), cfg.get("hostname", "")
 
 
-# Tags "svc-xxx" -> service OpenNMS declare sur l'interface principale
+# "svc-xxx" tags -> OpenNMS service declared on the primary interface
 SERVICE_ALIASES = {
     "http": "HTTP", "https": "HTTPS", "ssh": "SSH", "icmp": "ICMP", "snmp": "SNMP", "dns": "DNS",
     "smtp": "SMTP", "imap": "IMAP", "pop3": "POP3", "ftp": "FTP", "ntp": "NTP", "ldap": "LDAP",
@@ -283,7 +283,7 @@ def tag_services(tags, prefix):
 
 
 def select_ips(candidates, networks, exclude_ifaces, all_ips):
-    """Filtre les IP candidates ; la 1re retenue devient l'interface primaire."""
+    """Filters the candidate IPs; the first one kept becomes the primary interface."""
     nets = [ipaddress.ip_network(n, strict=False) for n in networks]
     kept, seen = [], set()
     for iface, ip in candidates:
@@ -302,9 +302,9 @@ def select_ips(candidates, networks, exclude_ifaces, all_ips):
     return kept if all_ips else kept[:1]
 
 
-# --------------------------------------------------------------------------- decouverte
+# --------------------------------------------------------------------------- discovery
 def cluster_info(api):
-    """Nom du cluster (None si noeud seul) et liste des noeuds [{name, ip, online}]."""
+    """Cluster name (None for a standalone node) and list of nodes [{name, ip, online}]."""
     status = api.get("/cluster/status") or []
     name, nodes = None, []
     for item in status:
@@ -316,11 +316,11 @@ def cluster_info(api):
 
 
 def discover(api, cfg, state=None, inventory=False):
-    """Evalue chaque VM/CT du cluster.
+    """Evaluates every VM/CT of the cluster.
 
-    Retourne (cluster, hotes, records) ; chaque record decrit une VM, la decision (import ou non)
-    et sa raison. inventory=True interroge aussi les VM en marche non retenues (agent, IP, OS),
-    pour le rapport ; l'import ne les interroge pas.
+    Returns (cluster, hosts, records); each record describes a VM, the decision (imported or not)
+    and its reason. inventory=True also queries running VMs that are not imported (agent, IP, OS)
+    for the report; the import does not query them.
     """
     state = state if state is not None else {}
     networks = as_list(cfg.get("networks"))
@@ -352,13 +352,13 @@ def discover(api, cfg, state=None, inventory=False):
             rec["reason"] = "template"
             continue
         if vtype == "lxc" and not include_lxc:
-            rec["reason"] = "conteneur LXC exclu (include_lxc)"
+            rec["reason"] = "LXC container excluded (include_lxc)"
         elif require_tag and require_tag not in [t.lower() for t in tags]:
-            rec["reason"] = f"pas de tag '{require_tag}'"
+            rec["reason"] = f"no '{require_tag}' tag"
         elif only_running and not running:
-            rec["reason"] = "arretee (only_running)"
+            rec["reason"] = "stopped (only_running)"
         if rec["reason"] and not (inventory and running):
-            continue  # l'import n'interroge pas les VM ecartees
+            continue  # the import does not query skipped VMs
 
         if running or not only_running:
             if vtype == "qemu":
@@ -374,22 +374,22 @@ def discover(api, cfg, state=None, inventory=False):
 
         if rec["reason"]:
             rec["ips"] = ips
-            continue  # VM ecartee : interrogee seulement pour le rapport
+            continue  # skipped VM: queried for the report only
 
         fid = rec["fid"]
         if ips:
             state[fid] = [list(x) for x in ips]
         elif fid in state:
-            # VM toujours presente mais IP momentanement introuvable (agent pas pret, reboot...) :
-            # on garde la derniere IP connue pour ne PAS supprimer le noeud dans OpenNMS
+            # VM still there but IP temporarily unknown (agent not ready, reboot...):
+            # keep the last known IP so the node is NOT deleted from OpenNMS
             ips = [tuple(x) for x in state[fid]]
-            log.warning("%s %s (%s) : pas d'IP actuellement (source=%s, candidates=%s) -> derniere IP connue %s conservee",
+            log.warning("%s %s (%s): no IP right now (source=%s, candidates=%s) -> keeping last known IP %s",
                         vtype, vmid, rec["name"], rec["ip_source"], cand, ips[0][1])
             rec["ip_source"] = "cache"
         else:
-            rec["reason"] = ("IP hors des reseaux autorises (networks)" if cand and networks
-                             else "aucune IP exploitable (agent : %s)" % (rec["agent"] or "n/a"))
-            log.warning("%s %s (%s) : %s (source=%s, candidates=%s)",
+            rec["reason"] = ("IP outside the allowed networks (networks)" if cand and networks
+                             else "no usable IP (agent: %s)" % (rec["agent"] or "n/a"))
+            log.warning("%s %s (%s): %s (source=%s, candidates=%s)",
                         vtype, vmid, rec["name"], rec["reason"], rec["ip_source"], cand)
             if not keep_without_ip:
                 continue
@@ -398,9 +398,9 @@ def discover(api, cfg, state=None, inventory=False):
     return cname, hosts, records
 
 
-# --------------------------------------------------------------------------- construction requisition
+# --------------------------------------------------------------------------- requisition
 def build_requisition(api, cfg, name, state=None, discovered=None):
-    """Requisition XML (et nombre de noeuds). state : dernieres IP connues, mis a jour en place."""
+    """Requisition XML (and node count). state: last known IPs, updated in place."""
     state = state if state is not None else {}
     include_hosts = as_bool(cfg.get("include_hosts"), False)
     tags_as_cat = as_bool(cfg.get("tags_as_categories"), True)
@@ -412,9 +412,9 @@ def build_requisition(api, cfg, name, state=None, discovered=None):
     label_suffix = cfg.get("label_suffix", "")
 
     cname, hosts, records = discovered or discover(api, cfg, state)
-    nodes = []  # dicts prets a serialiser
+    nodes = []  # dicts ready to serialize
 
-    # --- hyperviseurs Proxmox eux-memes
+    # --- the Proxmox hypervisors themselves
     if include_hosts:
         for h in hosts:
             if h["ip"]:
@@ -423,12 +423,12 @@ def build_requisition(api, cfg, name, state=None, discovered=None):
                     "label": h["name"] + label_suffix,
                     "ips": [("mgmt", h["ip"])],
                     "categories": static_cats + ["Proxmox-Host"],
-                    "assets": {"description": "Hyperviseur Proxmox VE", "vendor": "Proxmox"},
+                    "assets": {"description": "Proxmox VE hypervisor", "vendor": "Proxmox"},
                     "meta": {"pve-type": "host", "pve-online": "1" if h["online"] else "0", "pve-cluster": cname or ""},
                     "services": [],
                 })
 
-    # --- VM et conteneurs retenus
+    # --- imported VMs and containers
     kept = [r for r in records if r["imported"]]
     for r in kept:
         tags = r["tags"]
@@ -443,7 +443,7 @@ def build_requisition(api, cfg, name, state=None, discovered=None):
             "ips": r["ips"],
             "categories": cats,
             "assets": {
-                "description": f"Proxmox {r['type'].upper()} {r['vmid']} sur {r['node']}",
+                "description": f"Proxmox {r['type'].upper()} {r['vmid']} on {r['node']}",
                 "cpu": str(r["maxcpu"] or ""),
                 "ram": f"{int(r['maxmem']) // (1024 * 1024)} MB" if r["maxmem"] else "",
                 "operatingSystem": r["os"],
@@ -459,14 +459,14 @@ def build_requisition(api, cfg, name, state=None, discovered=None):
         })
 
     skipped = [r for r in records if not r["imported"]]
-    log.info("[%s] VM/CT vues=%d retenues=%d ignorees(tag)=%d ignorees(etat)=%d sans IP=%d | hotes=%d",
+    log.info("[%s] VMs/CTs seen=%d imported=%d skipped(tag)=%d skipped(state)=%d no IP=%d | hosts=%d",
              name, len(records), len(kept),
-             sum(1 for r in skipped if r["reason"].startswith("pas de tag")),
-             sum(1 for r in skipped if r["reason"].startswith("arretee")),
+             sum(1 for r in skipped if r["reason"].endswith("tag")),
+             sum(1 for r in skipped if r["reason"].startswith("stopped")),
              sum(1 for r in skipped if "IP" in r["reason"]),
              len(nodes) - len(kept))
 
-    # --- serialisation XML (ordre XSD : interface[monitored-service], category, asset, meta-data)
+    # --- XML serialization (XSD order: interface[monitored-service], category, asset, meta-data)
     stamp = datetime.datetime.now().astimezone().isoformat(timespec="milliseconds")
     root = ET.Element("model-import", {"xmlns": NS, "foreign-source": name, "date-stamp": stamp})
     for n in nodes:
@@ -480,7 +480,7 @@ def build_requisition(api, cfg, name, state=None, discovered=None):
             if i == 0:
                 for svc in n["services"]:
                     ET.SubElement(ie, "monitored-service", {"service-name": svc})
-        for c in dict.fromkeys(n["categories"]):  # dedoublonnage, ordre conserve
+        for c in dict.fromkeys(n["categories"]):  # de-duplicated, order kept
             ET.SubElement(el, "category", {"name": c})
         for k, v in n["assets"].items():
             if v:
@@ -504,7 +504,7 @@ DEFAULT_DETECTORS = [
 
 
 def build_foreign_source(name, template=None, scan_interval="1d"):
-    """Foreign source : depuis un modele XML ({name} remplace) ou les detecteurs par defaut."""
+    """Foreign source: from an XML template ({name} is replaced) or the default detectors."""
     if template:
         with open(template, encoding="utf-8") as f:
             return f.read().replace("{name}", name)
@@ -517,8 +517,8 @@ def build_foreign_source(name, template=None, scan_interval="1d"):
         for k, v in params.items():
             ET.SubElement(d, "parameter", {"key": k, "value": v})
     pols = ET.SubElement(root, "policies")
-    # Seules les IP de la requisition sont gardees (pas docker0, veth... decouverts par SNMP)
-    pol = ET.SubElement(pols, "policy", {"name": "Pas-IP-decouvertes",
+    # Only the requisition IPs are kept (not docker0, veth... discovered through SNMP)
+    pol = ET.SubElement(pols, "policy", {"name": "No-discovered-IPs",
                                          "class": "org.opennms.netmgt.provision.persist.policies.MatchingIpInterfacePolicy"})
     ET.SubElement(pol, "parameter", {"key": "action", "value": "DO_NOT_PERSIST"})
     ET.SubElement(pol, "parameter", {"key": "matchBehavior", "value": "NO_PARAMETERS"})
@@ -527,7 +527,7 @@ def build_foreign_source(name, template=None, scan_interval="1d"):
 
 
 def removal_blocked(previous, current, max_pct):
-    """True si le nombre de noeuds chute de plus de max_pct % par rapport au dernier push."""
+    """True when the node count drops by more than max_pct % compared to the last push."""
     if not previous or max_pct <= 0 or current >= previous:
         return False
     return (previous - current) * 100.0 / previous > max_pct
@@ -540,7 +540,7 @@ def save_state(path, state):
     os.replace(tmp, path)
 
 
-# --------------------------------------------------------------------------- client OpenNMS
+# --------------------------------------------------------------------------- OpenNMS client
 class OpenNMS:
     def __init__(self, url, user, password, verify=True, cafile=None, timeout=30):
         self.base = url.rstrip("/") + "/rest"
@@ -571,7 +571,7 @@ class OpenNMS:
 
 
 # --------------------------------------------------------------------------- main
-# --------------------------------------------------------------------------- rapport d'inventaire
+# --------------------------------------------------------------------------- inventory report
 INVENTORY_FIELDS = ["cluster", "vmid", "name", "type", "node", "status", "tags", "pool", "agent", "os",
                     "hostname", "ip", "ip_source", "all_ips", "services", "decision", "reason"]
 
@@ -586,7 +586,7 @@ def inventory_rows(section, cname, records):
             "ip": r["ips"][0][1] if r["ips"] else "", "ip_source": r["ip_source"],
             "all_ips": " ".join(f"{i}={ip}" for i, ip in r["candidates"]),
             "services": ";".join(r["services"]),
-            "decision": "IMPORTEE" if r["imported"] else "ignoree", "reason": r["reason"],
+            "decision": "IMPORTED" if r["imported"] else "skipped", "reason": r["reason"],
         })
     return rows
 
@@ -598,51 +598,51 @@ def _clip(v, n):
 
 def render_inventory_table(section, cname, hosts, api_host, records, require_tag):
     out = io.StringIO()
-    title = f"Cluster {cname}" if cname else "Noeud Proxmox seul (pas de cluster)"
-    out.write(f"\n=== [{section}] {title} - API interrogee via {api_host}\n")
-    out.write("Noeuds : " + ", ".join(f"{h['name']} ({h['ip'] or '?'}, {'en ligne' if h['online'] else 'HORS LIGNE'})"
+    title = f"Cluster {cname}" if cname else "Standalone Proxmox node (no cluster)"
+    out.write(f"\n=== [{section}] {title} - API queried through {api_host}\n")
+    out.write("Nodes: " + ", ".join(f"{h['name']} ({h['ip'] or '?'}, {'online' if h['online'] else 'OFFLINE'})"
                                       for h in hosts) + "\n\n")
-    cols = [("VMID", 6), ("NOM", 20), ("TYPE", 5), ("NOEUD", 10), ("ETAT", 8), ("TAGS", 16), ("AGENT", 14),
+    cols = [("VMID", 6), ("NAME", 20), ("TYPE", 5), ("NODE", 10), ("STATE", 8), ("TAGS", 16), ("AGENT", 14),
             ("OS", 24), ("IP", 15), ("DECISION", 40)]
     out.write("  ".join(c.ljust(w) for c, w in cols).rstrip() + "\n")
     for r in records:
-        dec = "IMPORTEE" + (f" ({r['ip_source']})" if r["ip_source"] else "") if r["imported"] else "- " + r["reason"]
+        dec = "IMPORTED" + (f" ({r['ip_source']})" if r["ip_source"] else "") if r["imported"] else "- " + r["reason"]
         vals = [r["vmid"], r["name"], r["type"], r["node"], r["status"], ";".join(r["tags"]), r["agent"] or "-",
                 r["os"], r["ips"][0][1] if r["ips"] else "", dec]
         out.write("  ".join(_clip(v, w).ljust(w) for v, (_, w) in zip(vals, cols)).rstrip() + "\n")
 
     imported = [r for r in records if r["imported"]]
-    out.write(f"\nTotal : {len(records)} VM/CT, {len(imported)} importee(s), {len(records) - len(imported)} ignoree(s)\n")
-    # conseils actionnables
-    untagged = [str(r["vmid"]) for r in records if r["status"] == "running" and r["reason"].startswith("pas de tag")]
+    out.write(f"\nTotal: {len(records)} VMs/CTs, {len(imported)} imported, {len(records) - len(imported)} skipped\n")
+    # actionable hints
+    untagged = [str(r["vmid"]) for r in records if r["status"] == "running" and r["reason"].endswith("tag")]
     if untagged and require_tag:
-        out.write(f"- En marche sans tag '{require_tag}' : {', '.join(untagged)}"
+        out.write(f"- Running without the '{require_tag}' tag: {', '.join(untagged)}"
                   f"  -> scripts/pve-tag-vms.sh {' '.join(untagged)}\n")
-    noagent = [str(r["vmid"]) for r in records if r["status"] == "running" and r["agent"] == "desactive"]
+    noagent = [str(r["vmid"]) for r in records if r["status"] == "running" and r["agent"] == "disabled"]
     if noagent:
-        out.write(f"- Guest agent desactive : {', '.join(noagent)}  -> qm set <vmid> --agent enabled=1, "
-                  "puis Shutdown/Start depuis Proxmox\n")
-    deadagent = [str(r["vmid"]) for r in records if r["status"] == "running" and r["agent"] == "ne repond pas"]
+        out.write(f"- Guest agent disabled: {', '.join(noagent)}  -> qm set <vmid> --agent enabled=1, "
+                  "then Shutdown/Start from Proxmox\n")
+    deadagent = [str(r["vmid"]) for r in records if r["status"] == "running" and r["agent"] == "not responding"]
     if deadagent:
-        out.write(f"- Guest agent active mais muet : {', '.join(deadagent)}  -> installer/demarrer qemu-guest-agent dans la VM\n")
+        out.write(f"- Guest agent enabled but silent: {', '.join(deadagent)}  -> install/start qemu-guest-agent in the VM\n")
     offnet = [str(r["vmid"]) for r in records if "networks" in r["reason"]]
     if offnet:
-        out.write(f"- IP hors du parametre networks : {', '.join(offnet)}\n")
+        out.write(f"- IP outside the networks parameter: {', '.join(offnet)}\n")
     return out.getvalue()
 
 
 def main():
-    p = argparse.ArgumentParser(description="Import Proxmox VE -> requisition OpenNMS")
+    p = argparse.ArgumentParser(description="Import Proxmox VE into an OpenNMS requisition")
     p.add_argument("-c", "--config", default="/opt/opennms/etc/proxmox2opennms.ini")
-    p.add_argument("--only", help="ne traiter que la section [cluster:<nom>]")
-    p.add_argument("--dry-run", action="store_true", help="affiche le XML sans pousser ni importer")
-    p.add_argument("--no-import", action="store_true", help="pousse la requisition sans lancer l'import")
-    p.add_argument("--force", action="store_true", help="ignore le garde-fou max_removal_pct pour ce lancement")
+    p.add_argument("--only", help="only process the [cluster:<name>] section")
+    p.add_argument("--dry-run", action="store_true", help="print the XML without pushing or importing")
+    p.add_argument("--no-import", action="store_true", help="push the requisition without triggering the import")
+    p.add_argument("--force", action="store_true", help="ignore the max_removal_pct safeguard for this run")
     p.add_argument("--init-foreign-source", action="store_true",
-                   help="cree/met a jour la foreign source de chaque requisition puis quitte")
+                   help="create/update the foreign source of each requisition, then exit")
     p.add_argument("--inventory", action="store_true",
-                   help="rapport d'inventaire de toutes les VM/CT du cluster (rien n'est pousse)")
-    p.add_argument("--format", choices=["table", "csv", "json"], default="table", help="format du rapport d'inventaire")
+                   help="inventory report of every VM/CT of the cluster (nothing is pushed)")
+    p.add_argument("--format", choices=["table", "csv", "json"], default="table", help="inventory report format")
     p.add_argument("-v", "--verbose", action="store_true")
     p.add_argument("--version", action="version", version="%(prog)s " + __version__)
     a = p.parse_args()
@@ -651,7 +651,7 @@ def main():
                         format="%(asctime)s %(levelname)s %(message)s")
 
     if not os.path.exists(a.config):
-        log.error("Fichier de configuration introuvable : %s", a.config)
+        log.error("Configuration file not found: %s", a.config)
         return 2
     ini = configparser.ConfigParser(inline_comment_prefixes=(";", "#"), interpolation=None)
     ini.read(a.config, encoding="utf-8")
@@ -660,7 +660,7 @@ def main():
     ocfg = ini["opennms"] if ini.has_section("opennms") else {}
     mode = ocfg.get("mode", "rest").strip().lower() if ocfg else "file"
     if mode not in ("rest", "file"):
-        log.error("[opennms] mode doit valoir 'rest' ou 'file'")
+        log.error("[opennms] mode must be 'rest' or 'file'")
         return 2
     if not a.dry_run and not a.inventory and mode == "rest":
         o = ocfg
@@ -669,7 +669,7 @@ def main():
         rescan = o.get("rescan_existing", "dbonly")
 
     rc = 0
-    inventory = []  # (section, cluster, hotes, noeud API, records, tag requis)
+    inventory = []  # (cluster, section, hosts, API node, records, required tag)
     for section in ini.sections():
         if not section.startswith("cluster:"):
             continue
@@ -685,9 +685,9 @@ def main():
             else:
                 try:
                     onms.push_foreign_source(fs)
-                    log.info("[%s] foreign source creee/mise a jour", req_name)
+                    log.info("[%s] foreign source created/updated", req_name)
                 except Exception as e:  # noqa: BLE001
-                    log.error("[%s] foreign source : %s", req_name, e)
+                    log.error("[%s] foreign source: %s", req_name, e)
                     rc = 1
             continue
         try:
@@ -699,7 +699,7 @@ def main():
             except (FileNotFoundError, ValueError):
                 state = {}
             meta = state.setdefault("__meta__", {})
-            # Points d'entree : noeuds configures, puis noeuds decouverts lors des passages precedents
+            # Endpoints: configured nodes, then nodes discovered during previous runs
             hosts = as_list(c["host"])
             if as_bool(c.get("discover_nodes"), True):
                 hosts += [h for h in meta.get("api_nodes", []) if h not in hosts]
@@ -715,26 +715,26 @@ def main():
 
             discovered = discover(api, c, state)
             xml, count = build_requisition(api, c, req_name, state, discovered=discovered)
-            # Memorise les noeuds du cluster pour basculer automatiquement au prochain passage
+            # Remember the cluster nodes to fail over automatically on the next run
             meta["api_nodes"] = [h["ip"] for h in discovered[1] if h["ip"]]
             used = getattr(api, "host", None)
             if used and used not in as_list(c["host"]):
-                log.warning("[%s] noeud(s) configure(s) %s injoignable(s) : synchronisation faite via %s",
+                log.warning("[%s] configured node(s) %s unreachable: synced through %s",
                             req_name, c["host"], used)
 
             if a.dry_run:
                 print(xml)
                 continue
             if count == 0 and not as_bool(c.get("allow_empty"), False):
-                # Securite : une requisition vide supprimerait tous les noeuds a l'import
-                log.error("[%s] 0 noeud : rien n'est ecrit ni pousse (allow_empty=true pour forcer)", req_name)
+                # Safety: an empty requisition would delete every node on import
+                log.error("[%s] 0 node: nothing written or pushed (allow_empty=true to force)", req_name)
                 rc = 1
                 continue
 
             max_pct = float(c.get("max_removal_pct", "50"))
             if removal_blocked(meta.get("last_count"), count, max_pct) and not a.force:
-                log.error("[%s] %d noeuds au lieu de %d au dernier passage (> %.0f %% de baisse) : push bloque. "
-                          "Verifiez Proxmox puis relancez avec --force si c'est voulu.",
+                log.error("[%s] %d nodes instead of %d on the last run (> %.0f %% drop): push blocked. "
+                          "Check Proxmox, then run again with --force if this is intended.",
                           req_name, count, meta["last_count"], max_pct)
                 rc = 1
                 continue
@@ -748,26 +748,26 @@ def main():
                 tmp = path + ".tmp"
                 with open(tmp, "w", encoding="utf-8") as f:
                     f.write(xml)
-                os.replace(tmp, path)  # ecriture atomique : Provisiond ne lit jamais un fichier partiel
-                log.info("[%s] requisition ecrite : %s (%d noeuds)", req_name, path, count)
+                os.replace(tmp, path)  # atomic write: Provisiond never reads a partial file
+                log.info("[%s] requisition written: %s (%d nodes)", req_name, path, count)
 
             if mode == "file":
                 save_state(state_file, state)
-                continue  # Provisiond importe le fichier selon son cron (provisiond-configuration.xml)
+                continue  # Provisiond imports the file on its cron (provisiond-configuration.xml)
             onms.push_requisition(xml)
-            save_state(state_file, state)  # etat enregistre seulement si OpenNMS a accepte la requisition
-            log.info("[%s] requisition poussee (%d noeuds)", req_name, count)
+            save_state(state_file, state)  # state saved only once OpenNMS accepted the requisition
+            log.info("[%s] requisition pushed (%d nodes)", req_name, count)
             if not a.no_import:
                 onms.import_requisition(req_name, rescan)
-                log.info("[%s] import lance (rescanExisting=%s)", req_name, rescan)
+                log.info("[%s] import triggered (rescanExisting=%s)", req_name, rescan)
         except urllib.error.HTTPError as e:
-            log.error("[%s] HTTP %s sur %s : %s", req_name, e.code, e.url, e.read()[:300])
+            log.error("[%s] HTTP %s on %s: %s", req_name, e.code, e.url, e.read()[:300])
             rc = 1
         except ProxmoxUnreachable as e:
             log.error("[%s] %s", req_name, e)
             rc = 1
         except Exception as e:  # noqa: BLE001
-            log.error("[%s] echec : %s", req_name, e)
+            log.error("[%s] failed: %s", req_name, e)
             rc = 1
 
     if a.inventory:

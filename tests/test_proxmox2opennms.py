@@ -1,5 +1,5 @@
-"""Tests unitaires et d'integration (API Proxmox simulee + faux serveur REST OpenNMS).
-Lancer : python3 -m unittest discover -s tests -v
+"""Unit and integration tests (simulated Proxmox API + fake OpenNMS REST server).
+Run: python3 -m unittest discover -s tests -v
 """
 import configparser
 import copy
@@ -68,18 +68,18 @@ class TestBuild(unittest.TestCase):
         cfg = dict(CLUSTER_CFG, **over)
         return p2o.build_requisition(FakePVE(self.data), cfg, "Proxmox-T", state)
 
-    def test_filtrage_tag_etat_template(self):
+    def test_filter_tag_state_template(self):
         xml, n = self.build()
         self.assertEqual(foreign_ids(xml), ["host-pve1", "qemu-101", "qemu-102", "lxc-200"])
         self.assertEqual(n, 4)
 
-    def test_sources_ip(self):
+    def test_ip_sources(self):
         xml, _ = self.build()
         root = ET.fromstring(xml.encode())
         ip = lambda fid: root.find(f"m:node[@foreign-id='{fid}']/m:interface", NS).get("ip-addr")
-        self.assertEqual(ip("qemu-101"), "10.0.1.5")   # guest agent, lo/docker0 ignores
-        self.assertEqual(ip("qemu-102"), "10.0.2.7")   # repli cloud-init
-        self.assertEqual(ip("lxc-200"), "10.0.3.9")    # interfaces LXC
+        self.assertEqual(ip("qemu-101"), "10.0.1.5")   # guest agent, lo/docker0 ignored
+        self.assertEqual(ip("qemu-102"), "10.0.2.7")   # cloud-init fallback
+        self.assertEqual(ip("lxc-200"), "10.0.3.9")    # LXC interfaces
 
     def test_location_categories_metadata(self):
         xml, _ = self.build()
@@ -89,16 +89,16 @@ class TestBuild(unittest.TestCase):
         meta = {m.get("key"): m.get("value") for m in node.findall("m:meta-data", NS)}
         self.assertEqual(meta["pve-vmid"], "101")
 
-    def test_sans_tag_requis(self):
+    def test_no_required_tag(self):
         self.data["/nodes/pve1/qemu/103/config"] = {"ipconfig0": "ip=192.168.5.3/24"}
         xml, _ = self.build(require_tag="", networks="")
         self.assertIn("qemu-103", foreign_ids(xml))
 
-    def test_networks_filtre(self):
+    def test_networks_filter(self):
         xml, _ = self.build(networks="192.168.0.0/16", include_hosts="false")
         self.assertEqual(foreign_ids(xml), [])
 
-    def test_ip_perdue_conserve_derniere_connue(self):
+    def test_lost_ip_keeps_last_known(self):
         state = {}
         self.build(state)
         self.data["/nodes/pve1/qemu/101/agent/network-get-interfaces"] = {"result": [
@@ -116,7 +116,7 @@ class TestBuild(unittest.TestCase):
         self.assertEqual(len(p2o.select_ips(cand, [], ["lo", "veth*"], True)), 2)
 
 
-class TestGardeFous(unittest.TestCase):
+class TestSafeguards(unittest.TestCase):
     def test_removal_blocked(self):
         self.assertTrue(p2o.removal_blocked(10, 4, 50))
         self.assertFalse(p2o.removal_blocked(10, 6, 50))
@@ -124,7 +124,7 @@ class TestGardeFous(unittest.TestCase):
         self.assertFalse(p2o.removal_blocked(10, 1, 0))
         self.assertFalse(p2o.removal_blocked(2, 5, 50))
 
-    def test_foreign_source_valide(self):
+    def test_foreign_source_valid(self):
         root = ET.fromstring(p2o.build_foreign_source("Proxmox-T").encode())
         self.assertEqual(root.get("name"), "Proxmox-T")
         dets = [d.get("name") for d in root.iter("{%s}detector" % p2o.FS_NS)]
@@ -147,7 +147,7 @@ class FakeOpenNMS(http.server.BaseHTTPRequestHandler):
     do_POST = do_PUT = _handle
 
 
-class TestIntegrationRest(unittest.TestCase):
+class TestRestIntegration(unittest.TestCase):
     def setUp(self):
         FakeOpenNMS.calls = []
         self.srv = http.server.HTTPServer(("127.0.0.1", 0), FakeOpenNMS)
@@ -177,7 +177,7 @@ class TestIntegrationRest(unittest.TestCase):
         finally:
             sys.argv = old
 
-    def test_push_puis_import(self):
+    def test_push_then_import(self):
         self.assertEqual(self.run_main(), 0)
         (m1, p1, b1, auth), (m2, p2, _, _) = FakeOpenNMS.calls
         self.assertEqual((m1, p1), ("POST", "/opennms/rest/requisitions"))
@@ -185,17 +185,17 @@ class TestIntegrationRest(unittest.TestCase):
         self.assertTrue(auth.startswith("Basic "))
         self.assertEqual((m2, p2), ("PUT", "/opennms/rest/requisitions/Proxmox-T/import?rescanExisting=dbonly"))
 
-    def test_garde_fou_chute_brutale(self):
+    def test_sudden_drop_safeguard(self):
         self.assertEqual(self.run_main(), 0)
         FakeOpenNMS.calls = []
         for r in self.data["/cluster/resources"]:
-            r["tags"] = ""          # tags retires par erreur -> 1 seul noeud (hyperviseur)
+            r["tags"] = ""          # tags removed by mistake -> a single node (hypervisor)
         with self.assertLogs(p2o.log, "ERROR"):
             self.assertEqual(self.run_main(), 1)
         self.assertEqual(FakeOpenNMS.calls, [])
         self.assertEqual(self.run_main("--force"), 0)
 
-    def test_requisition_vide_jamais_poussee(self):
+    def test_empty_requisition_never_pushed(self):
         self.data["/cluster/resources"] = []
         self.data["/cluster/status"] = []
         with self.assertLogs(p2o.log, "ERROR"):

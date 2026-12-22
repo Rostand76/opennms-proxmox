@@ -1,5 +1,5 @@
 [Unit]
-Description=Synchronisation horaire Proxmox VE -> OpenNMS
+Description=Hourly Proxmox VE -> OpenNMS sync
 
 [Timer]
 OnCalendar=hourly

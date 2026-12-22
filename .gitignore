@@ -1,4 +1,4 @@
-# Configurations reelles (contiennent des secrets)
+# Real configurations (contain secrets)
 *.ini
 !etc/*.ini.example
 *.state.json

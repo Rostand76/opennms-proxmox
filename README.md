@@ -24,7 +24,7 @@ Proxmox VE API ──(read-only token)──▶ proxmox2opennms.py ──(REST)�
 - **Node discovery and failover** — cluster nodes are learnt from `/cluster/status` and remembered; if the configured `host` is down, the next sync automatically uses another node (network errors only; an HTTP answer such as 401/403 never triggers a failover). `host` also accepts a comma-separated list.
 - **OS and service discovery** — the OS (guest agent `get-osinfo`, or the Proxmox `ostype`) fills the `operatingSystem` asset and a `Linux`/`Windows` category; Proxmox tags `svc-http`, `svc-postgres`… declare monitored services. Open ports are still found by OpenNMS detectors (the guest agent would need command execution rights).
 
-Details (French): [docs/decouverte.md](docs/decouverte.md).
+Details: [docs/discovery.md](docs/discovery.md).
 
 The configuration template is now in English (`etc/proxmox2opennms.ini.example`; French copy: `.example.fr`). To translate the comments of an existing `/opt/opennms/etc/proxmox2opennms.ini` without touching its values: `scripts/translate-ini-en.py /opt/opennms/etc/proxmox2opennms.ini` (preview, secrets masked), then `--write` (a backup is kept).
 
@@ -77,7 +77,7 @@ Foreign IDs are `qemu-<vmid>`, `lxc-<vmid>` and `host-<node>`. A VM restored und
 
 ## Configuration
 
-All options are documented in [`etc/proxmox2opennms.ini.example`](etc/proxmox2opennms.ini.example) (comments in French). The main ones:
+All options are documented in [`etc/proxmox2opennms.ini.example`](etc/proxmox2opennms.ini.example). The main ones:
 
 | Option | Default | Purpose |
 |---|---|---|
@@ -102,21 +102,21 @@ journalctl -u proxmox2opennms                     # logs (systemd timer)
 
 ## Troubleshooting
 
-Always start with a dry run and read the summary line `VM/CT vues=… retenues=… ignorees(tag)=… ignorees(etat)=… sans IP=…` (seen / kept / skipped by tag / skipped by state / no IP):
+Always start with a dry run and read the summary line `VMs/CTs seen=… imported=… skipped(tag)=… skipped(state)=… no IP=…`, or run `--inventory` to see the decision for each VM:
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| High `ignorees(tag)` | VMs are not tagged | `scripts/pve-tag-vms.sh <vmid…>`, or leave `require_tag` empty |
-| High `ignorees(etat)` | VMs are stopped | start them, or `only_running = false` |
-| `sans IP`, API says `No QEMU guest agent configured` | agent option disabled on the VM | `qm set <vmid> --agent enabled=1`, then Shutdown/Start |
-| `sans IP`, HTTP 500 on `agent/network-get-interfaces` | agent not installed / not running in the guest | install and enable `qemu-guest-agent` |
-| `sans IP` while candidates are listed | IP outside `networks` | adjust `networks` |
-| `invalid privilege 'VM.GuestAgent.Audit'` | Proxmox 8.x | use `VM.Monitor` (the token script does it) |
+| High `skipped(tag)` | VMs are not tagged | `scripts/pve-tag-vms.sh <vmid…>`, or leave `require_tag` empty |
+| High `skipped(state)` | VMs are stopped | start them, or `only_running = false` |
+| `no IP`, API says `No QEMU guest agent configured` | agent option disabled on the VM | `qm set <vmid> --agent enabled=1`, then Shutdown/Start |
+| `no IP`, HTTP 500 on `agent/network-get-interfaces` | agent not installed / not running in the guest | install and enable `qemu-guest-agent` |
+| `IP outside the allowed networks` | IP outside `networks` | adjust `networks` |
+| `invalid privilege 'VM.GuestAgent.Audit'` | Proxmox VE 7/8 | use `VM.Monitor` (the token script does it) |
 | `-bash: !import=…: event not found` | the `!` of the token inside double quotes | use **single** quotes |
-| `push bloque` | sharp drop in node count | check tags/VMs, then rerun with `--force` if intended |
+| `push blocked` | sharp drop in node count | check tags/VMs, then rerun with `--force` if intended |
 | HTTP 401/403 from OpenNMS | wrong account or roles | `ROLE_REST` + `ROLE_PROVISION` |
 
-Full guide (French): [docs/depannage.md](docs/depannage.md).
+Full guide: [docs/troubleshooting.md](docs/troubleshooting.md).
 
 Note: `provisiond.log` logs at WARN level by default, so new nodes do not appear there; check the database instead. `mode = file` (a Provisiond `file://` requisition-def) is no longer recommended: in testing, Provisiond imported a 2-node file with `NodeCount: 1`, while the same XML worked through the REST API.
 
