@@ -1,5 +1,5 @@
 [Unit]
-Description=Synchronisation Proxmox VE -> OpenNMS (proxmox2opennms)
+Description=Proxmox VE -> OpenNMS sync (proxmox2opennms)
 After=network-online.target opennms.service
 Wants=network-online.target
 

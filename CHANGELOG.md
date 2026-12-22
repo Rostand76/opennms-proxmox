@@ -1,22 +1,27 @@
 # Changelog
 
+## Unreleased
+- Whole project in English: script messages, inventory report, logs, docs (`docs/discovery.md`, `docs/troubleshooting.md`), shell scripts, systemd units. French readers keep `README.fr.md` and `etc/proxmox2opennms.ini.example.fr`.
+- `publier.sh` renamed `publish.sh`.
+- Foreign source policy renamed `No-discovered-IPs` (run `--init-foreign-source` again to push it).
+
 ## 1.1.0 - 2026-12-21
-- Rapport d'inventaire `--inventory` (table, CSV, JSON) : toutes les VM/CT du cluster, état de l'agent, OS, IP, décision d'import et sa raison, commandes de correction. Rien n'est envoyé ni écrit.
-- Découverte des nœuds du cluster et bascule automatique : `host` accepte une liste ; les nœuds découverts sont mémorisés ; bascule sur erreur réseau uniquement (`discover_nodes`, `timeout`).
-- Découverte de l'OS (guest agent, puis `ostype`) : asset `operatingSystem`, catégorie `Linux`/`Windows`, métadonnée `pve-hostname` (`discover_os`, `os_categories`).
-- Services déclarés par tags Proxmox `svc-…` (`service_tag_prefix`).
-- Métadonnées `pve-agent` et `pve-cluster` sur chaque nœud.
-- Modèle de configuration en anglais (copie française `etc/proxmox2opennms.ini.example.fr`) et `scripts/translate-ini-en.py` pour traduire les commentaires d'une configuration existante sans toucher aux valeurs.
+- `--inventory` report (table, CSV, JSON): every VM/CT of the cluster, agent state, OS, IP, import decision and its reason, commands to fix. Nothing is sent or written.
+- Cluster node discovery and automatic failover: `host` accepts a list; discovered nodes are remembered; failover on network errors only (`discover_nodes`, `timeout`).
+- OS discovery (guest agent, then `ostype`): `operatingSystem` asset, `Linux`/`Windows` category, `pve-hostname` metadata (`discover_os`, `os_categories`).
+- Services declared with Proxmox `svc-…` tags (`service_tag_prefix`).
+- `pve-agent` and `pve-cluster` metadata on every node.
+- English configuration template (French copy `etc/proxmox2opennms.ini.example.fr`) and `scripts/translate-ini-en.py` to translate the comments of an existing configuration without touching its values.
 
 ## 1.0.0 - 2026-12-16
-- Mode `rest` par défaut : envoi de la requisition par l'API REST, puis import.
-- Garde-fou `max_removal_pct` (et option `--force`) contre les suppressions massives.
-- Conservation de la dernière IP connue quand l'agent ne renvoie plus d'adresse.
-- `--init-foreign-source` : foreign source avec détecteurs adaptés et politique qui écarte les IP découvertes.
-- Timer systemd (cron en repli), `install.sh --init`, `uninstall.sh`.
-- `scripts/pve-create-token.sh` : rôle lecture seule adapté à PVE 7/8/9.
-- `scripts/pve-tag-vms.sh` : tags sans écraser les tags existants, activation du guest agent.
-- Tests unitaires et d'intégration, CI GitHub Actions et GitLab CI.
+- `rest` mode by default: the requisition is sent through the REST API, then imported.
+- `max_removal_pct` safeguard (and `--force` option) against mass deletions.
+- Last known IP kept when the agent no longer returns an address.
+- `--init-foreign-source`: foreign source with suitable detectors and a policy that discards discovered IPs.
+- systemd timer (cron as fallback), `install.sh --init`, `uninstall.sh`.
+- `scripts/pve-create-token.sh`: read-only role matching PVE 7/8/9.
+- `scripts/pve-tag-vms.sh`: tags without overwriting existing ones, guest agent enabled.
+- Unit and integration tests, GitHub Actions and GitLab CI.
 
 ## 0.x
-- Première version : génération de la requisition et import `file://` par Provisiond.
+- First version: requisition generation and `file://` import by Provisiond.
