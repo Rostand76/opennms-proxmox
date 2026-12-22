@@ -5,7 +5,7 @@
     <parent>
         <groupId>cm.third.opennms.proxmox</groupId>
         <artifactId>opennms-proxmox-parent</artifactId>
-        <version>0.1.1</version>
+        <version>0.2.0</version>
     </parent>
     <artifactId>opennms-proxmox-plugin</artifactId>
     <packaging>bundle</packaging>
@@ -23,6 +23,8 @@
                         <Bundle-RequiredExecutionEnvironment>JavaSE-${java.version}</Bundle-RequiredExecutionEnvironment>
                         <Private-Package>cm.third.opennms.proxmox</Private-Package>
                         <Export-Package/>
+                        <!-- registers proxmox:inventory in the Karaf shell -->
+                        <Karaf-Commands>cm.third.opennms.proxmox</Karaf-Commands>
                     </instructions>
                 </configuration>
             </plugin>
@@ -37,6 +39,12 @@
         <dependency>
             <groupId>org.opennms.integration.api</groupId>
             <artifactId>common</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.karaf.shell</groupId>
+            <artifactId>org.apache.karaf.shell.core</artifactId>
+            <version>${karaf.shell.version}</version>
+            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>junit</groupId>

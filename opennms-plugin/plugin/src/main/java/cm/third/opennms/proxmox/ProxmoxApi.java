@@ -8,4 +8,9 @@ public interface ProxmoxApi {
      * @return the parsed "data" field (Map, List, String, Number, Boolean or null)
      */
     Object get(String path) throws ProxmoxException;
+
+    /** Host that answered the last call (after a failover), or null when unknown. */
+    default String currentHost() {
+        return null;
+    }
 }

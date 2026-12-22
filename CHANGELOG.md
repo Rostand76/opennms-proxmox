@@ -5,6 +5,15 @@
 - `publier.sh` renamed `publish.sh`.
 - Foreign source policy renamed `No-discovered-IPs` (run `--init-foreign-source` again to push it).
 
+## plugin 0.2.0 - 2026-12-22
+Same discovery as the script v1.1.0, natively in OpenNMS.
+- Failover between cluster nodes: `host` accepts a list; the hypervisors of the deployed requisition are added as entry points (`discover-nodes`); failover on network errors only (`timeout`). The monitors fail over too, through the new `requisition:pve-api-hosts` metadata.
+- OS discovery (guest agent, then `ostype`): `operatingSystem` asset, `Linux`/`Windows` category, `pve-hostname` metadata (`discover-os`, `os-categories`). Hypervisors get `operatingSystem = Proxmox VE`.
+- Services declared with Proxmox `svc-…` tags (`service-tag-prefix`); these tags are no longer turned into categories.
+- `pve-agent` metadata (`ok`, `disabled`, `not responding`, `insufficient rights`).
+- `proxmox:inventory` Karaf command (table, CSV, JSON): every VM/CT with the import decision and its reason.
+- Documentation in English: `docs/USER-GUIDE.md`, `docs/TROUBLESHOOTING.md`, `docs/REFERENCE.md`.
+
 ## plugin 0.1.1 - 2026-12-16
 Fixes from the first real test (Horizon 37, Proxmox VE 8.4).
 - SCV: plugins only read aliases prefixed with `_oia_`; explicit error message with the command to type.

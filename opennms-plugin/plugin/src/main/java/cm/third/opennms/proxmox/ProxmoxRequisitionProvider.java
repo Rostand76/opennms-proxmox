@@ -1,6 +1,8 @@
 package cm.third.opennms.proxmox;
 
 import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
@@ -19,7 +21,7 @@ import org.opennms.integration.api.v1.scv.SecureCredentialsVault;
  * Requisition provider of type "proxmox".
  *
  * <pre>
- * requisition://proxmox?foreign-source=Proxmox-DLA&amp;host=pve01.example.org&amp;scv-alias=proxmox-dla&amp;location=DLA
+ * requisition://proxmox?foreign-source=Proxmox-DLA&amp;host=pve01.example.org,pve02.example.org&amp;scv-alias=proxmox-dla&amp;location=DLA
  * </pre>
  *
  * getRequest() runs on the Core (SCV and deployed requisition are available there);
@@ -69,12 +71,21 @@ public class ProxmoxRequisitionProvider implements RequisitionProvider {
             try {
                 Requisition deployed = repository.getDeployedRequisition(fs);
                 if (deployed != null) {
+                    Set<String> discovered = new LinkedHashSet<>();
                     for (RequisitionNode n : deployed.getNodes()) {
                         for (RequisitionInterface i : n.getInterfaces()) {
                             if (i.getIpAddress() != null) {
                                 previousIps.putIfAbsent(n.getForeignId(), i.getIpAddress().getHostAddress());
                             }
                         }
+                        // hypervisors found by the last import: entry points if "host" stops answering
+                        if (n.getForeignId() != null && n.getForeignId().startsWith("host-") && !n.getInterfaces().isEmpty()
+                                && n.getInterfaces().get(0).getIpAddress() != null) {
+                            discovered.add(n.getInterfaces().get(0).getIpAddress().getHostAddress());
+                        }
+                    }
+                    if (!discovered.isEmpty() && ProxmoxSettings.blankToNull(params.get(ProxmoxSettings.FALLBACK_HOSTS)) == null) {
+                        params.put(ProxmoxSettings.FALLBACK_HOSTS, String.join(",", discovered));
                     }
                     params.put(ProxmoxRequisitionRequest.PREVIOUS_COUNT, String.valueOf(deployed.getNodes().size()));
                 }
@@ -86,7 +97,7 @@ public class ProxmoxRequisitionProvider implements RequisitionProvider {
     }
 
     /** Fills token-id/token-secret from the SCV alias when they are not given explicitly. */
-    static void resolveCredentials(Map<String, String> params, SecureCredentialsVault scv) {
+    public static void resolveCredentials(Map<String, String> params, SecureCredentialsVault scv) {
         if (ProxmoxSettings.blankToNull(params.get(ProxmoxSettings.TOKEN_SECRET)) != null) {
             return;
         }

@@ -61,6 +61,10 @@ public class ProxmoxMonitorFactory implements ServicePollerFactory<ProxmoxMonito
         if (meta.containsKey("pve-node") && (given == null || !given.containsKey("pve-node"))) {
             attrs.put("pve-node", meta.get("pve-node"));
         }
+        // the other cluster nodes, so a health check survives the loss of the node it targets
+        if (meta.containsKey("pve-api-hosts") && (given == null || !given.containsKey(ProxmoxSettings.FALLBACK_HOSTS))) {
+            attrs.put(ProxmoxSettings.FALLBACK_HOSTS, meta.get("pve-api-hosts"));
+        }
         if (given == null || ProxmoxSettings.blankToNull(given.get(ProxmoxSettings.TOKEN_SECRET)) == null) {
             Map<String, String> creds = new HashMap<>();
             if (given != null && given.get("scv-alias") != null) {

@@ -77,7 +77,7 @@ Foreign IDs are `qemu-<vmid>`, `lxc-<vmid>` and `host-<node>`. A VM restored und
 
 ## Native OpenNMS plugin (preview)
 
-`opennms-plugin/` contains a Java plugin built on the OpenNMS Integration API: a `requisition://proxmox` provider scheduled by Provisiond (runs on the Core **or a Minion**, token stored in the Secure Credentials Vault) and **cluster health monitors** — quorum, HA, storage, backups, replication, Ceph, nodes and ZFS. See the [plugin reference](opennms-plugin/docs/REFERENCE.md) (French step-by-step guide: [MODE-EMPLOI.md](opennms-plugin/docs/MODE-EMPLOI.md)).
+`opennms-plugin/` contains a native Java plugin (v0.2.0) built on the OpenNMS Integration API: a `requisition://proxmox` provider scheduled by Provisiond (runs on the Core **or a Minion**, token stored in the Secure Credentials Vault), with the same discovery as the script (failover between cluster nodes, OS, `svc-…` services, `proxmox:inventory` report in the Karaf shell), plus **cluster health monitors**: quorum, HA, storage, backups, replication, Ceph, nodes and ZFS. See the [user guide](opennms-plugin/docs/USER-GUIDE.md) and the [plugin reference](opennms-plugin/docs/REFERENCE.md).
 
 ## Configuration
 

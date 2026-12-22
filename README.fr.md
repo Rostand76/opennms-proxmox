@@ -77,7 +77,7 @@ Les identifiants (`foreign-id`) sont de la forme `qemu-<vmid>`, `lxc-<vmid>` et 
 
 ## Plugin OpenNMS natif (préversion)
 
-`opennms-plugin/` contient un plugin Java basé sur l'API d'intégration d'OpenNMS : un fournisseur `requisition://proxmox` planifié par Provisiond (exécuté sur le Core **ou un Minion**, token stocké dans le coffre-fort SCV) et des **moniteurs de santé du cluster** : quorum, HA, stockages, sauvegardes, réplication, Ceph, nœuds et ZFS. Voir le [mode d'emploi](opennms-plugin/docs/MODE-EMPLOI.md) et le [dépannage](opennms-plugin/docs/DEPANNAGE.md).
+`opennms-plugin/` contient un plugin Java natif (v0.2.0) basé sur l'API d'intégration d'OpenNMS : un fournisseur `requisition://proxmox` planifié par Provisiond (exécuté sur le Core **ou un Minion**, token stocké dans le coffre-fort SCV), avec la même découverte que le script (bascule entre les nœuds du cluster, OS, services `svc-…`, rapport `proxmox:inventory` dans le shell Karaf), et des **moniteurs de santé du cluster** : quorum, HA, stockages, sauvegardes, réplication, Ceph, nœuds et ZFS. Voir le [guide d'utilisation](opennms-plugin/docs/USER-GUIDE.md) et la [référence](opennms-plugin/docs/REFERENCE.md) (en anglais).
 
 ## Configuration
 

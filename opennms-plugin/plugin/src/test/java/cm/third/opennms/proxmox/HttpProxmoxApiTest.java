@@ -109,4 +109,71 @@ public class HttpProxmoxApiTest {
         }
     }
 
+    private static ProxmoxApi api(int port, boolean verify, String... hosts) {
+        return new HttpProxmoxApi(new ProxmoxSettings(java.util.Arrays.asList(hosts), port, "opennms@pve!import", "s3cr3t",
+                verify, Duration.ofSeconds(5)));
+    }
+
+    @Test
+    public void failsOverToTheNextNodeOnNetworkError() throws Exception {
+        HttpsServer srv = start(); // listens on 127.0.0.1 only: 127.0.0.2 refuses the connection
+        try {
+            ProxmoxApi a = api(srv.getAddress().getPort(), false, "127.0.0.2", "127.0.0.1");
+            assertEquals("8.4.1", Json.str(Json.map(a.get("/version")), "version"));
+            assertEquals("127.0.0.1", a.currentHost());
+            a.get("/version"); // the next call starts with the node that answered
+            assertEquals("127.0.0.1", a.currentHost());
+        } finally {
+            srv.stop(0);
+        }
+    }
+
+    @Test
+    public void noFailoverOnHttpErrorOrRejectedCertificate() throws Exception {
+        HttpsServer srv = start();
+        try {
+            int port = srv.getAddress().getPort();
+            ProxmoxApi a = api(port, false, "127.0.0.1", "127.0.0.2");
+            try {
+                a.get("/cluster/tasks");
+                fail();
+            } catch (ProxmoxException e) {
+                assertEquals(403, e.getStatus()); // the node answered: no failover
+                assertEquals("127.0.0.1", a.currentHost());
+            }
+            try {
+                api(port, true, "127.0.0.1", "127.0.0.2").get("/version");
+                fail();
+            } catch (ProxmoxException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("verify-tls=false"));
+            }
+        } finally {
+            srv.stop(0);
+        }
+    }
+
+    @Test
+    public void allNodesUnreachable() {
+        try {
+            api(1, false, "127.0.0.1", "127.0.0.2").get("/version");
+            fail();
+        } catch (ProxmoxException e) {
+            assertTrue(e.getMessage(), e.getMessage().startsWith("No reachable Proxmox node (127.0.0.1, 127.0.0.2)"));
+            assertTrue(e.isUnreachable() || e.getCause() != null);
+        }
+    }
+
+    @Test
+    public void settingsListHostsThenDiscoveredNodes() {
+        java.util.Map<String, String> p = new java.util.HashMap<>();
+        p.put("host", "pve01, pve02");
+        p.put("fallback-hosts", "10.0.0.12,pve01");
+        p.put("token-id", "t");
+        p.put("token-secret", "s");
+        assertEquals(java.util.List.of("pve01", "pve02", "10.0.0.12"), ProxmoxSettings.from(p, null).getHosts());
+        p.put("discover-nodes", "false");
+        assertEquals(java.util.List.of("pve01", "pve02"), ProxmoxSettings.from(p, null).getHosts());
+        p.remove("host");
+        assertEquals("10.9.9.9", ProxmoxSettings.from(p, "10.9.9.9").getHost()); // monitor: interface IP
+    }
 }

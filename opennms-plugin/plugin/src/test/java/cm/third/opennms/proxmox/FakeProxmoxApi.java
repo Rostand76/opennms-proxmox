@@ -10,11 +10,19 @@ public class FakeProxmoxApi implements ProxmoxApi {
 
     private final Map<String, String> json = new HashMap<>();
     private final Map<String, Integer> errors = new HashMap<>();
+    private final Map<String, String> messages = new HashMap<>();
     public final List<String> calls = new ArrayList<>();
 
     public FakeProxmoxApi on(String path, String dataJson) {
         json.put(path, dataJson);
         errors.remove(path);
+        return this;
+    }
+
+    /** Error with the message Proxmox would return (e.g. "No QEMU guest agent configured"). */
+    public FakeProxmoxApi failWith(String path, int status, String message) {
+        fail(path, status);
+        messages.put(path, message);
         return this;
     }
 
@@ -28,7 +36,8 @@ public class FakeProxmoxApi implements ProxmoxApi {
     public Object get(String path) throws ProxmoxException {
         calls.add(path);
         if (errors.containsKey(path)) {
-            throw new ProxmoxException(errors.get(path), "HTTP " + errors.get(path) + " on " + path);
+            throw new ProxmoxException(errors.get(path), "HTTP " + errors.get(path) + " on " + path
+                    + (messages.containsKey(path) ? ": " + messages.get(path) : ""));
         }
         if (!json.containsKey(path)) {
             throw new ProxmoxException(500, "HTTP 500 on " + path + ": not simulated");

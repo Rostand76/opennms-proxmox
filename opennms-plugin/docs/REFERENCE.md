@@ -1,6 +1,6 @@
-# OpenNMS Proxmox VE plugin — reference (v0.1.1)
+# OpenNMS Proxmox VE plugin — reference (v0.2.0)
 
-> 🇫🇷 Guide pas à pas : [MODE-EMPLOI.md](MODE-EMPLOI.md) · Dépannage : [DEPANNAGE.md](DEPANNAGE.md)
+> Step-by-step guide: [USER-GUIDE.md](USER-GUIDE.md) · Troubleshooting: [TROUBLESHOOTING.md](TROUBLESHOOTING.md)
 
 This plugin (`opennms-plugin/`) is a native OpenNMS plugin built on the official
 **OpenNMS Integration API** (OIA 2.0.1, OpenNMS Horizon 37). It does what the Python script does,
@@ -12,6 +12,9 @@ inside OpenNMS, and adds cluster health monitoring:
 | Runs on a Minion (remote site) | ❌ | ✅ via the `location` parameter |
 | API token storage | `.ini` file | OpenNMS Secure Credentials Vault (SCV) |
 | Cluster health monitors | ❌ | ✅ quorum, HA, storage, backups, replication, Ceph, nodes, ZFS |
+| Failover between cluster nodes | ✅ | ✅ import **and** monitors |
+| OS discovery, `svc-…` services | ✅ | ✅ |
+| Inventory report | `--inventory` | `proxmox:inventory` (Karaf shell) |
 
 Use one or the other for a given requisition, not both.
 
@@ -42,7 +45,7 @@ ls assembly/kar/target/opennms-proxmox-plugin-*.kar
 On the **Core** (and on every **Minion** that will import or poll a remote cluster):
 
 ```bash
-cp opennms-proxmox-plugin-0.1.1.kar /opt/opennms/deploy/        # Minion: /opt/minion/deploy/
+cp opennms-proxmox-plugin-0.2.0.kar /opt/opennms/deploy/        # Minion: /opt/minion/deploy/
 ssh -p 8101 admin@localhost                                    # Minion: port 8201
 ```
 ```
@@ -83,6 +86,15 @@ opennms:poll -c cm.third.opennms.proxmox.ProxmoxMonitor 10.0.0.10 check=quorum '
 `-x` prints the requisition XML; the second form runs on a Minion of location `DLA`.
 Nothing is imported until you add `-i`.
 
+Inventory report (every VM/CT with the decision and its reason, nothing imported; `-f csv|json`):
+
+```
+proxmox:inventory "foreign-source=Proxmox-DLA&host=10.0.0.10,10.0.0.11&scv-alias=proxmox-dla&verify-tls=false"
+proxmox:inventory -f csv "requisition://proxmox?foreign-source=Proxmox-DLA&host=10.0.0.10&scv-alias=proxmox-dla"
+```
+
+The command runs on the Core (it reads the SCV) and uses the same parameters as the requisition URL.
+
 ## 6. Schedule it in Provisiond
 
 `/opt/opennms/etc/provisiond-configuration.xml` (escape `&` as `&amp;`; use the same name for
@@ -102,7 +114,9 @@ Reload: `send-event.pl -p 'daemonName Provisiond' uei.opennms.org/internal/reloa
 | Parameter | Default | Purpose |
 |---|---|---|
 | `foreign-source` | — (required) | requisition name |
-| `host`, `port` | —, `8006` | Proxmox API endpoint (any cluster node) |
+| `host`, `port` | —, `8006` | Proxmox API entry point(s): one or several cluster nodes, comma-separated |
+| `discover-nodes` | `true` | also use the hypervisors found by the previous import as entry points |
+| `timeout` | `15000` | milliseconds before trying the next node |
 | `scv-alias` | `proxmox` | SCV credentials holding the API token |
 | `token-id`, `token-secret` | — | explicit token (not recommended: stored in clear text) |
 | `verify-tls` | `true` | `false` for self-signed Proxmox certificates |
@@ -118,10 +132,46 @@ Reload: `send-event.pl -p 'daemonName Provisiond' uei.opennms.org/internal/reloa
 | `exclude-ifaces` | `lo,docker*,veth*,…` | interface globs to ignore |
 | `all-ips` | `false` | keep every IP (first = primary) |
 | `categories` | `Proxmox` | categories added to every node |
-| `tags-as-categories` | `true` | Proxmox tags → categories |
+| `tags-as-categories` | `true` | Proxmox tags → categories (except `svc-…` tags) |
+| `discover-os` | `true` | OS from the guest agent, else from the Proxmox OS type: `operatingSystem` asset, `pve-hostname` metadata |
+| `os-categories` | `true` | add a `Linux` / `Windows` category from the OS family |
+| `service-tag-prefix` | `svc-` | tag `svc-<name>` declares a service on the primary interface (empty = off) |
 | `label-suffix` | — | suffix for node labels (avoid collisions between clusters) |
 | `max-removal-pct` | `50` | abort the import if the node count drops by more than X % |
 | `allow-empty`, `force` | `false` | override the safeguards for one import |
+
+### Node discovery and failover
+
+The API is read through the first node of `host` that answers. Only network errors (refused, timeout,
+no route) move to the next node; an HTTP answer (401, 403, 500…) or a rejected certificate does not,
+since every node would answer the same. The import adds the hypervisors of the deployed requisition
+(`host-*` nodes) after the configured ones, so one node in `host` is enough once the first import is
+done. Each cluster and hypervisor node carries the `requisition:pve-api-hosts` metadata (all node IPs),
+which the monitors use the same way.
+
+⚠️ The node addresses come from `/cluster/status`, i.e. the **corosync** network. If corosync uses a
+network OpenNMS cannot reach, list the management addresses of the nodes in `host` yourself.
+
+### OS and services
+
+| Source | Used for |
+|---|---|
+| guest agent (`get-osinfo`, `get-host-name`) | VMs with an agent: "Ubuntu 22.04.4 LTS", host name |
+| VM OS type (`ostype`) | VMs without an agent: "Windows (win11)", "Linux (l26)" |
+| container `ostype` / `hostname` | LXC: "Debian", "Alpine"… |
+
+| Proxmox tag | OpenNMS service |
+|---|---|
+| `svc-http`, `svc-https`, `svc-ssh`, `svc-dns`, `svc-smtp`, `svc-ldap`, `svc-ntp`, `svc-snmp`, `svc-icmp` | HTTP, HTTPS, SSH, DNS, SMTP, LDAP, NTP, SNMP, ICMP |
+| `svc-rdp` | MS-RDP |
+| `svc-mysql`, `svc-mariadb` / `svc-postgres` | MySQL / PostgreSQL |
+| `svc-<other>` | `<OTHER>` in upper case |
+
+A declared service is only polled if a poller package defines it (standard services are).
+
+Node metadata (context `requisition`): `pve-type`, `pve-cluster`, `pve-node`, `pve-vmid`, `pve-pool`,
+`pve-tags`, `pve-ip-source`, `pve-agent` (`ok`, `disabled`, `not responding`, `insufficient rights`,
+`error`, `n/a`), `pve-hostname`, `pve-api-hosts`, `pve-scv-alias`.
 
 Safeguards: an API error, an empty result or a sudden drop **fails the import**, so OpenNMS
 keeps the existing nodes. A guest whose IP is temporarily unknown keeps the IP of the
@@ -134,7 +184,7 @@ is needed. The requisition adds these services:
 
 | Service | On | Down when |
 |---|---|---|
-| `Proxmox-API` | cluster node | API unreachable or token rejected |
+| `Proxmox-API` | cluster node | no node of the cluster answers, or token rejected |
 | `Proxmox-Quorum` | cluster node | quorum lost, or a node offline (`offline-node-down`) |
 | `Proxmox-HA` | cluster node | HA resource in `error` / `fence` / `recovery`, HA quorum lost |
 | `Proxmox-Storage` | cluster node | a storage ≥ `storage-threshold` % or not available, or no storage visible (missing `Datastore.Audit`) |
@@ -160,7 +210,7 @@ zfsThreshold = 85
 backupWindowHours = 24
 ```
 
-## Known limitations (v0.1.x)
+## Known limitations (v0.2.x)
 
 - The OIA 2.0.1 requisition model has no `parent-foreign-id`, so VMs cannot yet be linked to
   their hypervisor for path-outage suppression. This would need an addition to the OIA.

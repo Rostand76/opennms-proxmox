@@ -74,6 +74,10 @@ public class ProxmoxMonitorTest {
         assertEquals("pve01", rt.get("pve-node"));
         assertEquals("opennms@pve!import", rt.get("token-id"));
         assertEquals("s3cr3t", rt.get("token-secret"));
+        assertEquals("10.20.4.254,10.20.4.253", rt.get("fallback-hosts"));
+        // the monitor then tries the polled interface first, then the other nodes
+        Map<String, String> attrs = new HashMap<>(rt);
+        assertEquals(java.util.List.of("10.20.4.254", "10.20.4.253"), ProxmoxSettings.from(attrs, "10.20.4.254").getHosts());
         assertEquals(ProxmoxMonitor.class.getCanonicalName(), f.getPollerClassName());
     }
 
@@ -91,6 +95,7 @@ public class ProxmoxMonitorTest {
     private static Node node() {
         MetaData m1 = md("pve-node", "pve01");
         MetaData m2 = md("pve-scv-alias", "proxmox-dla");
+        MetaData m3 = md("pve-api-hosts", "10.20.4.254,10.20.4.253");
         return new Node() {
             @Override public Integer getId() { return 47; }
             @Override public String getForeignSource() { return "Proxmox-DLA"; }
@@ -101,7 +106,7 @@ public class ProxmoxMonitorTest {
             @Override public List<IpInterface> getIpInterfaces() { return List.of(); }
             @Override public Optional<IpInterface> getInterfaceByIp(InetAddress ipAddr) { return Optional.empty(); }
             @Override public List<SnmpInterface> getSnmpInterfaces() { return List.of(); }
-            @Override public List<MetaData> getMetaData() { return List.of(m1, m2); }
+            @Override public List<MetaData> getMetaData() { return List.of(m1, m2, m3); }
             @Override public List<String> getCategories() { return List.of(); }
         };
     }

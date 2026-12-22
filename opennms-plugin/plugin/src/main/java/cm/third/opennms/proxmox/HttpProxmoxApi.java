@@ -9,7 +9,9 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.security.cert.X509Certificate;
+import java.util.List;
 import java.util.Map;
+import java.util.logging.Logger;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
@@ -20,15 +22,17 @@ import javax.net.ssl.X509ExtendedTrustManager;
 /** {@link ProxmoxApi} over HTTPS with an API token (java.net.http, no dependency). */
 public class HttpProxmoxApi implements ProxmoxApi {
 
+    private static final Logger LOG = Logger.getLogger(HttpProxmoxApi.class.getName());
+
     private final ProxmoxSettings settings;
     private final HttpClient client;
-    private final String base;
+    private final List<String> hosts;
+    /** Index of the host that answered last: the next call starts there. */
+    private volatile int current;
 
     public HttpProxmoxApi(ProxmoxSettings settings) {
         this.settings = settings;
-        String host = settings.getHost().contains(":") && !settings.getHost().startsWith("[")
-                ? "[" + settings.getHost() + "]" : settings.getHost();
-        this.base = "https://" + host + ":" + settings.getPort() + "/api2/json";
+        this.hosts = settings.getHosts();
         HttpClient.Builder b = HttpClient.newBuilder().connectTimeout(settings.getTimeout());
         if (!settings.isVerifyTls()) {
             b.sslContext(trustAll());
@@ -39,9 +43,52 @@ public class HttpProxmoxApi implements ProxmoxApi {
         this.client = b.build();
     }
 
+    static String baseUrl(String host, int port) {
+        String h = host.contains(":") && !host.startsWith("[") ? "[" + host + "]" : host;
+        return "https://" + h + ":" + port + "/api2/json";
+    }
+
+    @Override
+    public String currentHost() {
+        return hosts.get(current);
+    }
+
+    /**
+     * Tries the hosts in order, starting with the last one that answered.
+     * Only network errors fail over: an HTTP answer (401, 403, 500...) or a rejected certificate
+     * comes from a reachable node and would be the same on the others.
+     */
     @Override
     public Object get(String path) throws ProxmoxException {
-        HttpRequest req = HttpRequest.newBuilder(URI.create(base + path))
+        int start = current;
+        ProxmoxException last = null;
+        for (int i = 0; i < hosts.size(); i++) {
+            int idx = (start + i) % hosts.size();
+            String host = hosts.get(idx);
+            try {
+                Object data = get(host, path);
+                if (idx != current) {
+                    current = idx;
+                }
+                return data;
+            } catch (ProxmoxException e) {
+                if (!e.isUnreachable()) {
+                    throw e;
+                }
+                last = e;
+                if (i + 1 < hosts.size()) {
+                    LOG.warning("Proxmox: " + host + " unreachable, failing over to " + hosts.get((idx + 1) % hosts.size()));
+                }
+            }
+        }
+        if (hosts.size() > 1) {
+            throw new ProxmoxException("No reachable Proxmox node (" + String.join(", ", hosts) + "): " + last.getMessage(), last);
+        }
+        throw last;
+    }
+
+    private Object get(String host, String path) throws ProxmoxException {
+        HttpRequest req = HttpRequest.newBuilder(URI.create(baseUrl(host, settings.getPort()) + path))
                 .timeout(settings.getTimeout())
                 .header("Authorization", "PVEAPIToken=" + settings.getTokenId() + "=" + settings.getTokenSecret())
                 .header("Accept", "application/json")
@@ -50,10 +97,10 @@ public class HttpProxmoxApi implements ProxmoxApi {
         try {
             resp = client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         } catch (javax.net.ssl.SSLException e) {
-            throw new ProxmoxException("TLS error with " + settings.getHost() + ":" + settings.getPort() + " (" + e.getMessage()
+            throw new ProxmoxException("TLS error with " + host + ":" + settings.getPort() + " (" + e.getMessage()
                     + "). Self-signed Proxmox certificate? Set verify-tls=false or install a trusted certificate.", e);
         } catch (IOException e) {
-            throw new ProxmoxException("Cannot reach " + settings.getHost() + ":" + settings.getPort() + " (" + e + ")", e);
+            throw ProxmoxException.unreachable("Cannot reach " + host + ":" + settings.getPort() + " (" + e + ")", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ProxmoxException("Interrupted", e);
