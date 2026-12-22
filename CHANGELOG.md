@@ -6,6 +6,7 @@
 - Découverte de l'OS (guest agent, puis `ostype`) : asset `operatingSystem`, catégorie `Linux`/`Windows`, métadonnée `pve-hostname` (`discover_os`, `os_categories`).
 - Services déclarés par tags Proxmox `svc-…` (`service_tag_prefix`).
 - Métadonnées `pve-agent` et `pve-cluster` sur chaque nœud.
+- Modèle de configuration en anglais (copie française `etc/proxmox2opennms.ini.example.fr`) et `scripts/translate-ini-en.py` pour traduire les commentaires d'une configuration existante sans toucher aux valeurs.
 
 ## 1.0.0 - 2026-12-16
 - Mode `rest` par défaut : envoi de la requisition par l'API REST, puis import.

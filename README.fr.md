@@ -26,6 +26,8 @@ Proxmox VE API ──(token lecture seule)──▶ proxmox2opennms.py ──(RE
 
 Détails : [docs/decouverte.md](docs/decouverte.md).
 
+Le modèle de configuration est désormais en anglais (`etc/proxmox2opennms.ini.example` ; copie française : `.example.fr`). Pour traduire les commentaires d'un `/opt/opennms/etc/proxmox2opennms.ini` existant sans toucher aux valeurs : `scripts/translate-ini-en.py /opt/opennms/etc/proxmox2opennms.ini` (aperçu, secrets masqués), puis `--write` (une sauvegarde est conservée).
+
 ## Installation rapide
 
 ### 1. Côté Proxmox (sur un nœud du cluster)

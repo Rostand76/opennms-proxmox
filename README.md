@@ -26,6 +26,8 @@ Proxmox VE API ──(read-only token)──▶ proxmox2opennms.py ──(REST)�
 
 Details (French): [docs/decouverte.md](docs/decouverte.md).
 
+The configuration template is now in English (`etc/proxmox2opennms.ini.example`; French copy: `.example.fr`). To translate the comments of an existing `/opt/opennms/etc/proxmox2opennms.ini` without touching its values: `scripts/translate-ini-en.py /opt/opennms/etc/proxmox2opennms.ini` (preview, secrets masked), then `--write` (a backup is kept).
+
 ## Quick start
 
 ### 1. On Proxmox (any node of the cluster)
